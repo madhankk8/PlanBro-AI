@@ -110,6 +110,22 @@ def schedule(plan, trip, ideas):
         if isinstance(example, tuple):
             example, tip = example
         name = example or clean_name(ideas.get(role))
+        diet = plan.get("diet")
+        if diet and role in ("meal", "cafe"):
+            # Never silently substitute the generic guide or an unchecked model suggestion.
+            options = {
+                "Tacoma, WA": "Quickie Too",
+                "Seattle, WA": "Cafe Flora",
+                "Atlanta": "Slutty Vegan",
+                "Chattanooga": "Cashew",
+            }
+            example = (
+                options.get(city) if role == "meal" and diet == "Vegetarian" else None
+            )
+            name = example or ""
+            search = f"{diet.lower()} {search}"
+            label = f"{diet} {label.lower()}"
+            tip = f"Check the {diet.lower()} menu and hours for this meal before heading over."
         query = f"{name or search}, {location}"
         link = "https://www.google.com/maps/search/?" + urlencode(
             {"api": 1, "query": query}

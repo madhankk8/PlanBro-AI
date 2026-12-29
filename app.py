@@ -67,6 +67,14 @@ def preferences(p):
         fields.append(f"${p['budget']//100:,} each")
     if "duration" in known:
         fields.append(p["duration"])
+    if p.get("area") == "Away":
+        fields.append("Outside starting city")
+    if p.get("area") == "Local":
+        fields.append("Local only")
+    if p.get("destination"):
+        fields.append(p["destination"])
+    if p.get("diet"):
+        fields.append(p["diet"])
     st.caption(" · ".join(fields))
     with st.expander("Trip preferences & demo wallet"):
         st.text(
@@ -104,6 +112,33 @@ def show(plan):
         + plan.get("origin", ATLANTA)
         + " · Estimated drive only. Verify the route before traveling."
     )
+    if plan.get("points_used"):
+        a, b, c = st.columns(3)
+        a.metric("Cash only", plan["cash_price"])
+        b.metric("With 15,000 pts", plan["total"])
+        c.metric("Cash saved", plan["cash_saved"])
+        st.caption(
+            "Same trip before cashback. This comparison excludes the value of the points."
+        )
+    if len(plan.get("comparison", [])) > 1:
+        with st.expander("Compare eligible options"):
+            st.dataframe(
+                [
+                    {
+                        "Destination": row["city"],
+                        "Drive (min)": row["minutes"],
+                        "Cash only": row["cash"],
+                        "Points": row["points"],
+                        "You pay": row["total"],
+                        "Left": row["remaining"],
+                    }
+                    for row in plan["comparison"]
+                ],
+                hide_index=True,
+            )
+            st.caption(
+                "Per person, sorted by cash due. Try “Switch to Olympia” or “Show all destinations”."
+            )
     if plan.get("stops"):
         st.markdown("#### Suggested itinerary")
         st.caption(
@@ -126,7 +161,8 @@ def show(plan):
         st.markdown("#### Estimated costs per person")
     else:
         st.write(plan["route"])
-    st.caption("Your price change vs base · " + plan["price_change"])
+    if plan["price_change"] != "$0.00":
+        st.caption("Your price change vs base · " + plan["price_change"])
     st.text("\n".join(plan["breakdown"]))
     st.text(f"Already paid {plan['committed']} · Left {plan['remaining']}")
     st.caption(f"Estimated cashback {plan['cashback']} · {plan['award']}")

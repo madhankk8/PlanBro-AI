@@ -36,6 +36,12 @@ For chat, create a private copy of .env.example named .env. Set OPENROUTER_MODEL
 
 Chat proposals include a suggested schedule with Google Maps search links. Times are illustrative. Seattle, Tacoma, Olympia and the Atlanta examples have built-in place suggestions. The planner can suggest other venues and adapt individual stops to preferences. Try “Keep Tacoma, but suggest a vegetarian dinner.” Missing names become local map searches. AI suggestions may be inaccurate. Check hours, prices, travel times, availability and award eligibility directly. The sample budget stays independent of the named venues. Approval saves the displayed stops with your plan.
 
+### Revising a getaway
+
+- “Getaway” defaults to leaving the starting city. Say “Stay local” for a staycation or “Any destination” to allow both. “Switch to Olympia” selects a city from the current sample inventory. “Show all destinations” releases the city selection while keeping your local or away preference.
+- Say “I'm vegetarian” or “I'm vegan” once. PlanBro remembers this for meals and brunch, including after replanning and restoring an approved trip. It offers sample vegetarian venues in selected cities and diet-specific Maps searches elsewhere. Check menus and hours yourself. Say “No dietary restrictions” to reset.
+- Open **Compare eligible options** when multiple quotes fit. For a points plan, compare the same trip at its estimated cash rate and at its award rate. Savings are the cash difference before cashback and the value of points. No points are spent.
+
 ### Reading a quote
 
 The headline amount is the traveler's share including personal commitments. Group expenses exclude those commitments and use unsplit prices. Shared amounts round up to the cent, so multiplying the rounded share may differ slightly from group expenses. Approval saves only the displayed snapshot. A cost comparison alone cannot be saved. Ask for an itinerary to open review.

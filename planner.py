@@ -131,6 +131,15 @@ def quote(code, profile, redeem=False):
         code
     ]
     people = profile["people"]
+    local = city == profile.get("origin", ATLANTA) or (
+        city == "Atlanta" and profile.get("origin", ATLANTA) == ATLANTA
+    )
+    if profile.get("area") == "Away" and local:
+        raise ValueError("Local trip excluded")
+    if profile.get("area") == "Local" and not local:
+        raise ValueError("Outside starting city")
+    if profile.get("destination") and city != profile["destination"]:
+        raise ValueError("Different destination")
     if minutes > profile["drive"] or (profile["indoor"] and not indoor):
         raise ValueError("Outside driving or indoor limits")
     if profile["duration"] != "Either" and (profile["duration"] == "Overnight") != bool(
@@ -168,6 +177,10 @@ def quote(code, profile, redeem=False):
     delta = share(room) - share(original) if not redeem else 0
     return dict(
         price_change=usd(delta),
+        cash_price=usd(total + share(room) - 1500 if redeem else total),
+        cash_saved=usd(share(room) - 1500 if redeem else 0),
+        points_used=15000 if redeem else 0,
+        diet=profile.get("diet", ""),
         code=code,
         city=city,
         origin=profile.get("origin", ATLANTA),

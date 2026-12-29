@@ -116,7 +116,11 @@ def test_invalid_key(tmp_path):
     assert "present failed" in str(s["events"])
     draft = g.get_state(CFG).interrupts[0].value
     assert draft["plan"]["code"] in {"ATL01", "ATL10", "HEL01", "CHA01", "BLU01"}
-    assert "fallback" in draft["reason"] and not (tmp_path / "db").exists()
+    assert (
+        s["fallback"]
+        and "fallback" not in draft["reason"]
+        and not (tmp_path / "db").exists()
+    )
 
 
 def test_app(monkeypatch, tmp_path):
@@ -194,6 +198,11 @@ def test_chat_replans_without_sidebar(monkeypatch, tmp_path):
     a.chat_input[0].set_value("I have 15,000 hotel points and $200").run()
     assert any("1 traveler · $200 each · Overnight" in c.value for c in a.caption)
     assert any("15,000 hotel points" in c.value for c in a.text)
+    assert any(
+        metric.label == "Cash saved" and metric.value == "$199.00"
+        for metric in a.metric
+    )
+    assert len(a.dataframe) == 1
     evidence = llm.planner.invoke.call_args.args[0][0].content
     assert "$146.00" in evidence and "$183.00" in evidence
     next(b for b in a.button if "Approve" in b.label).click().run()
@@ -435,9 +444,13 @@ def test_live_failure_replay(monkeypatch, tmp_path):
     )
     snap = g.get_state(CFG)
     assert snap.interrupts[0].value["plan"]["date"] == "2027-01-02"
-    assert "fallback" in snap.interrupts[0].value["reason"]
+    assert (
+        snap.values["fallback"] and "fallback" not in snap.interrupts[0].value["reason"]
+    )
     assert set(snap.values["available"]) == {"CHA01-cash", "BLU01-cash"}
-    assert snap.values["profile"] == p | dict(date="2027-01-02", duration="Overnight")
+    assert snap.values["profile"] == p | dict(
+        date="2027-01-02", duration="Overnight", area="Away"
+    )
     prior = g.invoke(Command(resume=False), CFG)
     weather.assert_called_once()
     g.invoke(
@@ -520,7 +533,8 @@ def test_limit_still_returns_review(monkeypatch, tmp_path):
     g = build(llm, path)
     g.invoke(turn({}, "Plan a trip", P), CFG)
     draft = g.get_state(CFG).interrupts[0].value
-    assert "nine-decision limit" in draft["reason"]
+    assert "nine-decision limit" in g.get_state(CFG).values["events"][-1]
+    assert "nine-decision limit" not in draft["reason"]
     assert llm.planner.invoke.call_count == 9
     assert not path.exists()
 
@@ -701,7 +715,7 @@ def test_explicit_dinner_preference_overrides_only_meal(tmp_path):
     g.invoke(turn({}, "Vegetarian meal in Tacoma", P | dict(origin="Seattle, WA")), CFG)
     stops = g.get_state(CFG).interrupts[0].value["plan"]["stops"]
     assert stops[2]["place"] == "Quickie Too"
-    assert [s["source"] for s in stops] == ["guide", "guide", "model", "guide"]
+    assert [s["source"] for s in stops] == ["guide", "guide", "guide", "search"]
 
 
 def test_seattle_prompt_without_state(monkeypatch, tmp_path):
@@ -757,3 +771,87 @@ def test_city_only_lookup_and_grounding():
     assert stated_origin("Plan a getaway from Portland, OR in July") == "Portland, OR"
     with pytest.raises(ValueError):
         stated_origin("From Seattle, TX")
+
+
+def test_seattle_to_solo_points_repeated_tool(tmp_path):
+    llm = fake(
+        call("present", key="GET01-cash", meal="The Fish Peddler"),
+        call("calculate", code="GET02", redeem=True),
+        call("calculate", code="GET02", redeem=True),
+        patches=[
+            dict(people=2, budget=250, duration="Overnight"),
+            dict(people=1),
+            dict(points=15000, task="information"),
+        ],
+    )
+    path = tmp_path / "db"
+    g = build(llm, path)
+    g.invoke(
+        turn(
+            {},
+            "Plan an overnight getaway from Seattle this weekend for two, $250 each. We love museums and good vegetarian food.",
+            P,
+            known=[],
+        ),
+        CFG,
+    )
+    first = g.get_state(CFG).interrupts[0].value["plan"]
+    assert first["total"] == "$173.00" and "Fish Peddler" not in first["route"]
+    s = g.invoke(Command(resume=False), CFG)
+    s = g.invoke(
+        turn(
+            s,
+            "My friend cancelled. I'm going alone now. Keep the budget.",
+            s["profile"],
+        ),
+        CFG,
+    )
+    assert not s["available"] and "INN01" not in s["messages"][-1].text
+    s = g.invoke(
+        turn(
+            s,
+            "I have 15,000 hotel points. Can you use them to make this trip affordable? Keep my preferences.",
+            s["profile"],
+        ),
+        CFG,
+    )
+    draft = g.get_state(CFG).interrupts[0].value
+    plan = draft["plan"]
+    assert plan["city"] == "Tacoma, WA"
+    assert [plan[k] for k in ("cash_price", "total", "cash_saved", "remaining")] == [
+        "$261.00",
+        "$111.00",
+        "$150.00",
+        "$139.00",
+    ]
+    assert (
+        "Repeated tool request" in str(s["events"])
+        and "Repeated" not in draft["reason"]
+    )
+    assert (
+        "Vegetarian" in plan["stops"][2]["label"]
+        and "vegetarian" in plan["stops"][3]["map_url"]
+    )
+    assert [q["city"] for q in plan["comparison"]] == ["Tacoma, WA", "Olympia, WA"]
+    g.invoke(Command(resume=True), CFG)
+    record = archive(path)[0]
+    assert record["profile"]["diet"] == "Vegetarian" and record["plan"] == plan
+
+
+def test_preference_changes_and_comparison():
+    from settings import apply, evaluate
+
+    p = P | dict(
+        origin="Seattle, WA", people=1, duration="Overnight", points=15000, change=60
+    )
+    away = apply(
+        p, {}, "I don't want to stay in Seattle. Outside the city please. I'm vegan."
+    )
+    assert away["area"] == "Away" and away["diet"] == "Vegan"
+    assert quote("GET01", away, True)["cash_saved"] == "$210.00"
+    switched = apply(away, {}, "Switch to Olympia")
+    assert set(evaluate(switched)[1]) == {"GET02-award"}
+    local = apply(switched, {}, "Stay local. No dietary restrictions.")
+    assert not local["diet"] and set(evaluate(local)[1]) == {"INN01-award"}
+    flexible = apply(local, {}, "Any destination")
+    assert len(evaluate(flexible)[1]) == 3

@@ -153,6 +153,65 @@ def grounded(profile, raw, text):
     return raw
 
 
+def trip_preferences(text, profile):
+    """Keep explicit constraints independent of model suggestions and chat length."""
+    t = text.casefold().replace("’", "'")
+    changes = {}
+    if re.search(
+        r"\b(?:no dietary (?:restrictions|preferences)|clear (?:my )?diet|(?:not|no longer) (?:a )?(?:vegetarian|vegan)|eat anything)\b",
+        t,
+    ):
+        changes["diet"] = ""
+    elif re.search(r"\bvegan\b", t):
+        changes["diet"] = "Vegan"
+    elif re.search(r"\bvegetarians?\b", t) and not re.search(r"non[- ]vegetarian", t):
+        changes["diet"] = "Vegetarian"
+    origin = profile.get("origin", ATLANTA).split(",")[0].casefold()
+    hometown = rf"(?:{re.escape(origin)}|(?:the |my )?(?:city|town))"
+    if re.search(
+        r"\b(?:staycation|stay local|local only|stay in town)\b", t
+    ) and not re.search(
+        r"\b(?:no|not|avoid|don't|do not) (?:want to |a )?(?:staycation|stay local|stay in town|local only)\b",
+        t,
+    ):
+        changes["area"] = "Local"
+    elif re.search(
+        r"\b(?:local (?:is |trips are )?(?:fine|ok|okay|allowed)|include local|any destination|anywhere is fine|either local or away)\b",
+        t,
+    ):
+        changes["area"] = "Either"
+    elif re.search(
+        rf"\b(?:outside (?:of )?{hometown}|(?:don't|do not) (?:want to )?stay in {hometown}|out[- ]of[- ]town|no staycation|another city|different city|get out of {hometown})\b",
+        t,
+    ):
+        changes["area"] = "Away"
+    elif re.search(r"\bgetaway\b", t) and not profile.get("area"):
+        changes["area"] = "Away"
+    if "area" in changes and profile.get("destination"):
+        changes["destination"] = ""
+    if re.search(
+        r"\b(?:any destination|show all destinations|other destinations)\b", t
+    ):
+        changes["destination"] = ""
+    if re.search(
+        r"\b(?:do not|don't|avoid|never) (?:visit|choose|pick|go to|switch to)\b", t
+    ):
+        return changes
+    for trip in inventory(profile).values():
+        city = trip[0]
+        name = re.escape(city.split(",")[0].casefold())
+        if re.search(
+            rf"\b(?:keep|choose|switch to|pick|go to|trip to|visit|stick with|take me to) {name}\b",
+            t,
+        ):
+            changes["destination"] = city
+            changes["area"] = (
+                "Local" if city.split(",")[0].casefold() == origin else "Away"
+            )
+            break
+    return changes
+
+
 def apply(profile, changes, text="", *, confirmed=None, asking="", unresolved=None):
 
     raw = {k: v for k, v in changes.items() if v is not None}
@@ -262,6 +321,13 @@ def apply(profile, changes, text="", *, confirmed=None, asking="", unresolved=No
         patch["date"] = day.isoformat()
     if "cards" in patch:
         patch["cards"] = list(dict.fromkeys(patch["cards"]))
+    if (
+        "origin" in patch
+        and patch["origin"] != profile.get("origin", ATLANTA)
+        and profile.get("destination")
+    ):
+        patch["destination"] = ""
+    patch.update(trip_preferences(text, profile | patch))
     if confirmed is not None:
         confirmed.update(patch)
     return profile | {k: v * 100 if k in MONEY else v for k, v in patch.items()}
