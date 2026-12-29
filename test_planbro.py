@@ -282,3 +282,105 @@ def test_model_wire(monkeypatch, tmp_path):
     assert requests[0]["tool_choice"]["function"]["name"] == "TripChanges"
     assert "$146.00" in requests[1]["messages"][0]["content"]
     assert s["profile"]["points"] == 15000
+
+
+def test_screenshot_replay(tmp_path, monkeypatch):
+    import settings
+
+    monkeypatch.setattr(settings, "today", lambda: date(2026, 12, 29))
+    monkeypatch.setattr(
+        "agent.forecast",
+        lambda code, day: "Saturday, 2027-01-02 · maximum rain probability 41% · Open-Meteo",
+    )
+    llm = fake(
+        call("weather", code="CHA01"),
+        call("calculate", code="CHA01"),
+        AIMessage("**Total Cost** $232 for both, $116 per person. Sunday rain."),
+        call("calculate", code="CHA01"),
+        AIMessage("The $232 solo trip exceeds your $250 limit."),
+        call("finish", topic="options"),
+        call("calculate", code="CHA01", redeem=True),
+        call("present", key="CHA01-award", reason="Wrong $232 on Sunday"),
+        patches=[
+            dict(date="weekend", duration="overnight", budget="250"),
+            dict(clarify=True, people="1", budget="unchanged", duration="Overnight"),
+            dict(people=2),
+            dict(points="15,000"),
+        ],
+    )
+    path = tmp_path / "plans.db"
+    g = build(llm, path)
+    g.invoke(
+        turn(
+            {},
+            "Hey Bro, plan an overnight getaway this weekend for me and my friend. My budget is $250 per person.",
+            P,
+        ),
+        CFG,
+    )
+    draft = g.get_state(CFG).interrupts[0].value
+    assert draft["plan"]["total"] == "$232.00"
+    assert draft["plan"]["group_cost"] == "$464.00"
+    assert "$116" not in str(draft) and "Sunday" not in str(draft)
+    assert "Saturday" in draft["forecast"] and "41%" in draft["forecast"]
+    assert not path.exists()
+    s = g.invoke(Command(resume=False), CFG)
+    for msg in [
+        "Bro, my friend just cancelled. I'm going alone now. I still want an overnight getaway and cannot increase my original budget. What can you do for me?",
+        "Change the number of travellers to 1.",
+    ]:
+        s = g.invoke(turn(s, msg, s["profile"]), CFG)
+        assert s["profile"]["people"] == 1 and s["profile"]["duration"] == "Overnight"
+        assert s["profile"]["budget"] == 25000 and not s["quotes"]
+        assert (
+            "$354.00" in s["messages"][-1].text and "$104.00" in s["messages"][-1].text
+        )
+        assert "$232" not in s["messages"][-1].text
+        assert "$232" not in str(llm.planner.invoke.call_args)
+    g.invoke(turn(s, "Use my 15,000 hotel points", s["profile"]), CFG)
+    revised = g.get_state(CFG).interrupts[0].value
+    assert revised["plan"]["total"] == "$183.00" and not revised["forecast"]
+    assert "$232" not in str(revised) and not path.exists()
+    g.invoke(Command(resume=True), CFG)
+    assert archive(path)[0]["plan"] == revised["plan"]
+
+
+def test_stale_approval_blocked(tmp_path):
+    path = tmp_path / "plan.db"
+    g = build(
+        fake(
+            call("calculate", code="CHA01"),
+            call("present", key="CHA01-cash"),
+            call("present", key="CHA01-cash"),
+            call("finish", topic="options"),
+            patches=[dict(duration="Overnight"), dict(people=1)],
+        ),
+        path,
+    )
+    g.invoke(turn({}, "Overnight for two", P), CFG)
+    s = g.invoke(Command(resume=False), CFG)
+    s = g.invoke(turn(s, "Solo", s["profile"]), CFG)
+    assert not path.exists() and not g.get_state(CFG).interrupts
+    assert "failed" in str(s["events"]) and "people: 2 → 1" in str(s["events"])
+
+
+def test_forecast_checks_calendar(monkeypatch):
+    get = MagicMock()
+    monkeypatch.setattr(httpx, "get", get)
+    day = date.today()
+    daily = {"time": ["1999-01-01"], "precipitation_probability_max": [41]}
+    get.return_value.json.return_value = {"daily": daily}
+    assert "unavailable" in forecast("CHA01", day.isoformat())
+    daily["time"] = [day.isoformat()]
+    assert day.strftime("%A") in forecast("CHA01", day.isoformat())
+
+
+def test_specific_feedback(tmp_path):
+    g = build(fake(patches=[dict(people=9)]), tmp_path / "db")
+    s = g.invoke(turn({}, "Nine travelers", P), CFG)
+    assert "1–4" in s["messages"][-1].text and s["profile"] == P
+
+
+def test_group_total_excludes_personal_costs():
+    q = quote("CHA01", P | dict(people=3, committed=1000))
+    assert q["group_cost"] == "$574.00" and q["total"] == "$201.34"

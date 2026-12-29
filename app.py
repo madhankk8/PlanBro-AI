@@ -86,14 +86,19 @@ with st.sidebar:
 
 
 def show(plan):
-    st.subheader(plan["city"] + " · " + plan["total"])
+    st.subheader(plan["city"] + " · " + plan["total"] + " per person")
+    if "group_cost" in plan:
+        st.text(
+            f"Group trip expenses {plan['group_cost']} before personal commitments · Your limit {plan['budget']}"
+        )
+    travelers = "1 traveler" if plan["people"] == 1 else f"{plan['people']} travelers"
     st.caption(
-        f"{plan['date']} · {plan['people']} travelers · {plan['minutes']} min each way"
+        f"{plan['date']} · {travelers} · {plan['minutes']} min each way"
     )
     st.write(plan["route"])
     st.caption("Your price change vs base · " + plan["price_change"])
     st.text("\n".join(plan["breakdown"]))
-    st.write(f"Already paid {plan['committed']} · Left {plan['remaining']}")
+    st.text(f"Already paid {plan['committed']} · Left {plan['remaining']}")
     st.caption(f"Estimated cashback {plan['cashback']} · {plan['award']}")
 
 
@@ -141,9 +146,10 @@ with chat:
         st.stop()
     for m in state.get("messages", []):
         if m.type in ("human", "ai") and m.content:
-            st.chat_message("user" if m.type == "human" else "assistant").text(
-                m.content
-            )
+            if m.type == "human":
+                st.chat_message("user").text(m.content)
+            else:
+                st.chat_message("assistant").markdown(m.content.replace("$", r"\$"))
         if m.type == "tool":
             data = json.loads(m.content)
             if isinstance(data, dict) and "decision" in data:
@@ -151,6 +157,8 @@ with chat:
     if state:
         with st.expander("Activity · latest turn"):
             st.text("\n".join(state["events"]))
+            if pending:
+                st.text("Validated draft · waiting for your approval")
             st.caption(f"Reported tokens this chat · {state.get('tokens',0)}")
     action = None
     ok = st.checkbox(
@@ -160,7 +168,9 @@ with chat:
     if pending:
         draft = snap.interrupts[0].value
         with st.container(border=True):
-            st.chat_message("assistant").text(draft["reason"])
+            st.chat_message("assistant").markdown(draft["reason"].replace("$", r"\$"))
+            if draft.get("forecast"):
+                st.caption(draft["forecast"])
             show(draft["plan"])
             st.caption(
                 "Save this plan and its settings locally? No purchase or booking."

@@ -55,7 +55,7 @@ TRIPS = {
         186,
         45,
         65,
-        "Noon aquarium → 6 pm dinner → hotel → Sunday-style brunch next morning",
+        "Noon aquarium → 6 pm dinner → hotel → brunch next morning",
     ),
     "BLU01": (
         "Blue Ridge",
@@ -112,6 +112,13 @@ def audit(category, dollars, paid_with, profile):
     )
 
 
+class OverBudget(ValueError):
+    def __init__(self, total, budget):
+        super().__init__(
+            f"Over budget by {usd(total-budget)} ({usd(total)} per person vs {usd(budget)} limit)"
+        )
+
+
 def quote(code, profile, redeem=False):
     city, minutes, _, _, indoor, gas, room, ticket, food, route = TRIPS[code]
     people = profile["people"]
@@ -142,7 +149,7 @@ def quote(code, profile, redeem=False):
     )
     total = sum(costs.values()) + profile["committed"]
     if total > profile["budget"]:
-        raise ValueError(f"Over budget by {usd(total-profile['budget'])}")
+        raise OverBudget(total, profile["budget"])
     lines, cashback = [], 0
     for item, amount in costs.items():
         if amount:
@@ -161,6 +168,13 @@ def quote(code, profile, redeem=False):
         breakdown=lines,
         committed=usd(profile["committed"]),
         total=usd(total),
+        budget=usd(profile["budget"]),
+        # Exact group cost excludes personal commitments and share rounding.
+        group_cost=usd(
+            100 * gas
+            + (1500 if redeem else 100 * room)
+            + 100 * people * (ticket + food)
+        ),
         remaining=usd(profile["budget"] - total),
         cashback=usd(cashback),
         award=(
@@ -190,9 +204,12 @@ def forecast(code, day):
                 ),
             )
             r.raise_for_status()
-            chance = r.json()["daily"]["precipitation_probability_max"][0]
+            daily = r.json()["daily"]
+            if daily["time"] != [day]:
+                continue
+            chance = daily["precipitation_probability_max"][0]
             if isinstance(chance, (float, int)) and 0 <= chance <= 100:
-                return f"{day} · maximum rain probability {chance}% · Open-Meteo"
+                return f"{date.fromisoformat(day):%A}, {day} · maximum rain probability {chance}% · Open-Meteo"
         except (httpx.HTTPError, KeyError, ValueError, TypeError, IndexError):
             continue
     return "Forecast unavailable after two attempts. Offer indoor backup."

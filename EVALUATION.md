@@ -22,3 +22,7 @@ Use synthetic inputs only. Time each from request to a saved correct plan, or ap
 | Forecast timeout | Disclose uncertainty and consider indoor option |
 | Decline snapshot | No new saved record |
 | $20 unrelated commitment for two at $250 each | CHA01 exceeds limit by $2 per person with that commitment |
+
+## Regression replay
+
+The offline suite injects incorrect model prose based on observed failures. It checks that a shared Chattanooga trip displays $232 per person and $464 in group expenses, with the correct forecast date. Changing to solo removes old quotes and yields $354, which exceeds the $250 limit by $104. With 15,000 points the solo award costs $183. No record is written until approval. This tests handling of model outputs, not live language interpretation.

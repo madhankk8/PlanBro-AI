@@ -2,7 +2,7 @@
 
 *You bring the budget. I'll handle the rest.*
 
-An Atlanta weekend planner for people tired of comparing options. In a Streamlit chat, one LangGraph agent uses six tools to research outings, check weather, split costs, compare rewards and request approval. The Week 3 target is an approved, feasible plan in under five minutes for at least eight of ten scenarios. This target awaits live evaluation.
+An Atlanta weekend planner for people tired of comparing options. In a Streamlit chat, one LangGraph agent uses seven tools to research outings, check weather, split costs, compare rewards and request approval. The Week 3 target is an approved, feasible plan in under five minutes for at least eight of ten scenarios. This target awaits live evaluation.
 
 ## Run locally with Python 3.12
 
@@ -29,3 +29,10 @@ For chat, create a private copy of .env.example named .env. Set OPENROUTER_MODEL
 - Local single-user prototype. Chat checkpoints live in memory. Only approved plan snapshots and settings persist in unencrypted plans.sqlite. All sessions on that installation share it. New chat clears conversation and keeps controls. No purchases, points transfers, live award search, account links or background monitoring.
 
 [Walkthrough](ARCHITECTURE.md) · [Demo and evaluation](EVALUATION.md)
+
+
+### Reading a quote
+
+The headline amount is the traveler's share including personal commitments. Group expenses exclude those commitments and use unsplit prices. Shared amounts round up to the cent, so multiplying the rounded share may differ slightly from group expenses. Approval saves only the displayed snapshot. A cost comparison alone cannot be saved. Ask for an itinerary to open review.
+
+Open **Activity · latest turn** to see setting changes and why each price passed or failed. Only a matching forecast for the current destination and departure date appears on the proposal. Weather for the return day remains unknown.
