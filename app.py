@@ -11,8 +11,8 @@ from langgraph.types import Command
 
 from settings import today
 from agent import build, model, turn
-from locations import resolve, ATLANTA
-from planner import CARDS, inventory, quote, audit, archive, delete_saved
+from locations import ATLANTA
+from planner import CARDS, archive, delete_saved
 
 load_dotenv()
 st.set_page_config(page_title="PlanBro AI", page_icon="🧭")
@@ -30,7 +30,7 @@ def restart(profile=None):
 
 if reset.button("New chat"):
     restart()
-st.caption("USA   /   USD   •   Sample trips, prices and reward rules. No bookings.")
+st.caption("Weekend trips across the U.S. · Sample prices and rewards · No bookings")
 ready = all(os.getenv(key) for key in ("OPENROUTER_MODEL", "OPENROUTER_API_KEY"))
 if ready and "graph" not in ss:
     ss.graph = build(model())
@@ -77,7 +77,8 @@ def preferences(p):
         fields.append(p["destination"])
     if p.get("diet"):
         fields.append(p["diet"])
-    st.caption(" · ".join(fields))
+    if fields:
+        st.caption(" · ".join(fields))
     with st.expander("Trip preferences & demo wallet"):
         st.text(
             f"{p['drive']} min max each way · "
@@ -170,80 +171,7 @@ def show(plan):
     st.caption(f"Estimated cashback {plan['cashback']} · {plan['award']}")
 
 
-chat, lab, book = st.tabs(["Plan with me", "Cost & rewards", "Saved trips"])
-with lab:
-    st.caption("Offline calculator · separate from your chat")
-    with st.expander("Calculator inputs"):
-
-        def number(label, key, value, lo=0, hi=10000):
-            return st.number_input(label, lo, hi, value, key=key)
-
-        p = dict(
-            date=str(
-                st.date_input(
-                    "Departure",
-                    date.today() + timedelta(days=2),
-                    key="date",
-                )
-            ),
-            budget=100 * number("Budget per person ($)", "budget", 250),
-            people=number("Travelers including you", "people", 2, 1, 4),
-            drive=number("Max drive each way (min)", "drive", 150, 0, 360),
-            duration=st.selectbox(
-                "Length",
-                ["Either", "Day", "Overnight"],
-                key="duration",
-            ),
-            indoor=st.checkbox("Indoor only", key="indoor"),
-            committed=100 * number("Other costs already paid ($)", "committed", 0),
-        )
-        st.caption(
-            "Budget includes commitments. Cashback is separate. One vehicle and room shared equally."
-        )
-
-    with st.expander("Demo wallet", icon=":material/wallet:"):
-        st.caption(
-            "Everyday 1% • Road 4% gas • Table 3% food • Stay 5% room. Base rate 1%."
-        )
-        p.update(
-            cards=st.multiselect(
-                "Cards", list(CARDS), default=list(CARDS), key="cards"
-            ),
-            cap=100 * number("Remaining bonus cap per card ($)", "cap", 200),
-            use_points=st.checkbox(
-                "Consider point redemptions",
-                value=True,
-                key="use_points",
-            ),
-            points=number("Available hotel points", "points", 0, 0, 500000),
-        )
-    with st.expander("Price simulation", icon=":material/trending_up:"):
-        p["change"] = st.selectbox(
-            "Simulated hotel price shift ($)",
-            [0, 60, -30],
-            key="change",
-        )
-
-    start = st.text_input("Calculator starting city or ZIP", profile["origin"])
-    try:
-        p["origin"] = resolve(start)
-        trips = inventory(p)
-        code = st.selectbox(
-            "Sample trip", list(trips), format_func=lambda k: k + " · " + trips[k][0]
-        )
-        redeem = st.checkbox("Use 15,000 hotel points + $15 (solo overnight)")
-        show(quote(code, p, redeem))
-    except ValueError as e:
-        st.warning(str(e))
-    st.divider()
-    st.subheader("Missed rewards")
-    if p["cards"]:
-        cat = st.selectbox("Category", ["gas", "food", "room", "ticket"])
-        dollars = st.number_input("Purchase ($)", 0.0, 10000.0, 60.0)
-        card = st.selectbox("Paid with", p["cards"])
-        st.info(audit(cat, dollars, card, p))
-    else:
-        st.info("Select a demo card in Demo wallet.")
+chat, book = st.tabs(["Plan with me", "Saved trips"])
 
 
 def request_removal(action, records):
@@ -286,7 +214,7 @@ def confirmation():
         message = f"Delete all {len(records)} saved trips and their settings from this installation?"
         label = "Delete all trips"
         if action == "reset":
-            message += " This also clears this session’s chat, unsaved draft, preferences, calculator and demo wallet settings."
+            message += " This also clears this session’s chat, unsaved draft, preferences and demo wallet settings."
             label = "Confirm reset"
         else:
             message += " Your current chat and preferences will stay."
@@ -307,7 +235,7 @@ with book:
     if reviewing and ss.removal[0] == "delete":
         target_id = ss.removal[1][0]["id"]
     if not saved:
-        st.caption("Approved trips appear here.")
+        st.caption("Choose Approve & save in Plan with me to keep a trip here.")
     else:
         st.caption(f"{len(saved)} saved · Newest first")
     for item in saved:
@@ -355,22 +283,23 @@ with book:
     if reviewing and not any(item["id"] == target_id for item in saved):
         confirmation()
     st.caption(
-        "Reset also clears this chat and restores calculator and demo wallet defaults. Your API key and downloaded files stay untouched."
+        "Reset also clears this chat and restores demo wallet defaults. Your API key and downloaded files stay untouched."
     )
 with chat:
     if not state:
         st.chat_message("assistant").write(
             "I've loaded your saved preferences. What would you like to change?"
             if ss.get("restored")
-            else "Hey, where are you starting from? Share a U.S. city or ZIP. Tell me what sounds fun and I’ll ask about the rest."
+            else "Where are you starting from? Tell me what sounds fun, and I’ll help you plan around your budget."
         )
         st.caption(
-            "Try “Surprise me this weekend” or “Plan an overnight trip from Seattle, WA for two this weekend under $250 each.”"
+            "Try “Plan a weekend getaway from Seattle for two, $250 each” or “I paid $60 for gas with Everyday. How much cashback did I miss?”"
         )
-    preferences(profile)
+    if state or ss.get("restored"):
+        preferences(profile)
     if not ready:
         st.info(
-            "Chat requires OPENROUTER_API_KEY and OPENROUTER_MODEL. Try Cost & rewards without a key."
+            "To start chatting, set OPENROUTER_API_KEY and OPENROUTER_MODEL in your local .env file and restart Streamlit. You can still open Saved trips."
         )
         st.stop()
     for m in state.get("messages", []):
@@ -391,9 +320,11 @@ with chat:
             st.caption(f"Reported tokens this chat · {state.get('tokens',0)}")
     action = None
     ok = st.checkbox(
-        "Send synthetic chat and settings to OpenRouter. Charges may apply.",
+        "Share demo chat and settings with OpenRouter. Charges may apply.",
         key="consent",
     )
+    if not ok:
+        st.caption("Use sample details only. Never enter card numbers or API keys.")
     if pending:
         draft = snap.interrupts[0].value
         with st.container(border=True):

@@ -42,9 +42,9 @@ class TripChanges(BaseModel):
     cards: list[Literal["Everyday", "Road", "Table", "Stay"]] | None = None
     change: Literal[-30, 0, 60] | None = None
     clarify: bool = False
-    task: Literal["plan", "information"] = Field(
+    task: Literal["plan", "information", "purchase"] = Field(
         "plan",
-        description="Plan or revise an itinerary, or answer a standalone question",
+        description="Use purchase for a standalone card comparison, plan for trip changes, information for other questions",
     )
 
 

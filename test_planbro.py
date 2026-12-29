@@ -885,7 +885,7 @@ def test_saved_trip_controls(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OPENROUTER_API_KEY", "mock")
     monkeypatch.setenv("OPENROUTER_MODEL", "mock")
-    monkeypatch.setattr("agent.model", lambda: fake())
+    monkeypatch.setattr("agent.model", lambda: fake(patches=[dict(points=15000)]))
     path = "plans.sqlite"
     for code in ["ATL01", "CHA01"]:
         saved = archive(path, dict(plan=quote(code, P), profile=P))
@@ -897,9 +897,10 @@ def test_saved_trip_controls(monkeypatch, tmp_path):
         next(b for b in a.button if b.label == label).click().run()
         assert not a.exception
 
-    a.number_input(key="points").set_value(15000).run()
+    assert [tab.label for tab in a.tabs] == ["Plan with me", "Saved trips"]
+    assert not a.number_input and not a.selectbox
     a.checkbox(key="consent").check().run()
-    a.chat_input[0].set_value("Surprise me").run()
+    a.chat_input[0].set_value("Surprise me. I have 15,000 hotel points.").run()
     click("Delete")
     click("Cancel")
     assert archive(path) == saved
@@ -917,18 +918,19 @@ def test_saved_trip_controls(monkeypatch, tmp_path):
         .get_state(a.session_state["cfg"])
         .values["messages"]
     )
-    assert a.number_input(key="points").value == 15000
+    assert any("15,000 hotel points" in t.value for t in a.text)
     archive(path, dict(plan=quote("CHA01", P), profile=P))
     a.run()
     click("Reset everything")
     click("Cancel")
-    assert archive(path) and a.number_input(key="points").value == 15000
+    assert archive(path) and any("15,000 hotel points" in t.value for t in a.text)
     click("Reset everything")
     click("Confirm reset")
     assert not archive(path)
     assert not a.session_state["graph"].get_state(a.session_state["cfg"]).values
     assert (
-        a.number_input(key="points").value == 0 and not a.checkbox(key="consent").value
+        not any("15,000 hotel points" in t.value for t in a.text)
+        and not a.checkbox(key="consent").value
     )
 
 
@@ -940,9 +942,81 @@ def test_reset_without_saved_trips(monkeypatch, tmp_path):
     a = AppTest.from_file(
         str(Path(__file__).with_name("app.py")), default_timeout=30
     ).run()
-    a.number_input(key="budget").set_value(399).run()
+    assert any("OPENROUTER_API_KEY" in info.value for info in a.info)
     assert next(b for b in a.button if b.label == "Clear all saved trips").disabled
     for label in ("Reset everything", "Confirm reset"):
         next(b for b in a.button if b.label == label).click().run()
     assert not a.exception and not (tmp_path / "plans.sqlite").exists()
-    assert a.number_input(key="budget").value == 250
+    assert not a.number_input and not a.chat_input
+
+
+def test_chat_reward_comparison_without_trip(tmp_path):
+    llm = fake(
+        call("compare", category="gas", dollars=60, paid_with="Everyday"),
+        patches=[dict(task="purchase", budget=60, committed=60)],
+    )
+    g = build(llm, tmp_path / "db")
+    s = g.invoke(
+        turn(
+            {},
+            "I paid $60 for gas with Everyday. How much cashback did I miss?",
+            P,
+            known=[],
+        ),
+        CFG,
+    )
+    assert s["profile"] == P and s["known"] == []
+    assert (
+        "Road earns $2.40" in s["messages"][-1].text
+        and "$1.80" in s["messages"][-1].text
+    )
+    assert not s["available"] and not g.get_state(CFG).interrupts
+    assert not (tmp_path / "db").exists()
+
+
+def test_week3_recording_flow(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "mock")
+    monkeypatch.setenv("OPENROUTER_MODEL", "mock")
+    llm = fake(
+        call("present", key="GET01-cash"),
+        call("present", key="GET01-award"),
+        patches=[
+            dict(people=2, budget=250, duration="Overnight"),
+            dict(people=1),
+            dict(points=15000, use_points=True),
+        ],
+    )
+    monkeypatch.setattr("agent.model", lambda: llm)
+    weather = MagicMock(return_value="46% rain")
+    monkeypatch.setattr("agent.forecast", weather)
+    guide = Path(__file__).with_name("WEEK3.md")
+    prompts = [
+        line[2:]
+        for line in guide.read_text(encoding="utf-8").splitlines()
+        if line.startswith("> ")
+    ]
+    first, cancel, points = prompts
+    a = AppTest.from_file(str(guide.with_name("app.py")), default_timeout=30).run()
+    a.checkbox(key="consent").check().run()
+    a.chat_input[0].set_value(first).run()
+    assert not a.exception and any(
+        "Tacoma, WA · $173.00" in h.value for h in a.subheader
+    )
+    assert any("$6.39" in c.value for c in a.caption)
+    weather.assert_called_once()
+    a.chat_input[0].set_value(cancel).run()
+    assert any(r"Over budget by \$11.00" in m.value for m in a.markdown)
+    assert not any("Approve" in b.label for b in a.button)
+    a.chat_input[0].set_value(points).run()
+    assert [m.value for m in a.metric] == ["$261.00", "$111.00", "$150.00"]
+    assert not (tmp_path / "plans.sqlite").exists()
+    next(b for b in a.button if "Approve" in b.label).click().run()
+    (record,) = archive("plans.sqlite")
+    assert (
+        record["plan"]["remaining"] == "$139.00"
+        and record["profile"]["diet"] == "Vegetarian"
+    )
+    assert any("Tacoma" in e.label for e in a.expander) and not a.exception
