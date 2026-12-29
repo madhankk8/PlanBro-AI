@@ -527,7 +527,7 @@ def test_limit_still_returns_review(monkeypatch, tmp_path):
             for c in ["ATL01", "ATL10", "CHA01", "BLU01", "HEL01"]
         ],
         call("weather", code="CHA01"),
-        call("weather", code="BLU01")
+        call("weather", code="BLU01"),
     )
     path = tmp_path / "db"
     g = build(llm, path)
@@ -855,3 +855,94 @@ def test_preference_changes_and_comparison():
     assert not local["diet"] and set(evaluate(local)[1]) == {"INN01-award"}
     flexible = apply(local, {}, "Any destination")
     assert len(evaluate(flexible)[1]) == 3
+
+
+def test_delete_duplicate_and_stale_confirmation(tmp_path):
+    from planner import delete_saved
+
+    path = tmp_path / "db"
+    record = dict(plan=quote("CHA01", P), profile=P)
+    for _ in range(12):
+        saved = archive(path, record)
+    assert len(saved) == 12
+    delete_saved(path, [saved[4]])
+    remaining = archive(path)
+    assert remaining == saved[:4] + saved[5:]
+    with pytest.raises(ValueError):
+        delete_saved(path, saved, all_trips=True)
+    assert archive(path) == remaining
+    delete_saved(path, remaining, all_trips=True)
+    assert archive(path) == []
+    replacement = archive(path, dict(plan=quote("ATL01", P), profile=P))
+    with pytest.raises(ValueError):
+        delete_saved(path, [saved[-1]])
+    assert archive(path) == replacement
+
+
+def test_saved_trip_controls(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "mock")
+    monkeypatch.setenv("OPENROUTER_MODEL", "mock")
+    monkeypatch.setattr("agent.model", lambda: fake())
+    path = "plans.sqlite"
+    for code in ["ATL01", "CHA01"]:
+        saved = archive(path, dict(plan=quote(code, P), profile=P))
+    a = AppTest.from_file(
+        str(Path(__file__).with_name("app.py")), default_timeout=30
+    ).run()
+
+    def click(label):
+        next(b for b in a.button if b.label == label).click().run()
+        assert not a.exception
+
+    a.number_input(key="points").set_value(15000).run()
+    a.checkbox(key="consent").check().run()
+    a.chat_input[0].set_value("Surprise me").run()
+    click("Delete")
+    click("Cancel")
+    assert archive(path) == saved
+    a.button(key=f"delete{saved[1]['id']}").click().run()
+    click("Delete trip")
+    assert archive(path) == saved[:1]
+    click("Clear all saved trips")
+    click("Cancel")
+    assert archive(path) == saved[:1]
+    click("Clear all saved trips")
+    click("Delete all trips")
+    assert (
+        archive(path) == []
+        and a.session_state["graph"]
+        .get_state(a.session_state["cfg"])
+        .values["messages"]
+    )
+    assert a.number_input(key="points").value == 15000
+    archive(path, dict(plan=quote("CHA01", P), profile=P))
+    a.run()
+    click("Reset everything")
+    click("Cancel")
+    assert archive(path) and a.number_input(key="points").value == 15000
+    click("Reset everything")
+    click("Confirm reset")
+    assert not archive(path)
+    assert not a.session_state["graph"].get_state(a.session_state["cfg"]).values
+    assert (
+        a.number_input(key="points").value == 0 and not a.checkbox(key="consent").value
+    )
+
+
+def test_reset_without_saved_trips(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    a = AppTest.from_file(
+        str(Path(__file__).with_name("app.py")), default_timeout=30
+    ).run()
+    a.number_input(key="budget").set_value(399).run()
+    assert next(b for b in a.button if b.label == "Clear all saved trips").disabled
+    for label in ("Reset everything", "Confirm reset"):
+        next(b for b in a.button if b.label == label).click().run()
+    assert not a.exception and not (tmp_path / "plans.sqlite").exists()
+    assert a.number_input(key="budget").value == 250

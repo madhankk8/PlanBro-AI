@@ -1,5 +1,6 @@
 import os
 import re
+import sqlite3
 import json
 from datetime import date, timedelta
 from uuid import uuid4
@@ -11,7 +12,7 @@ from langgraph.types import Command
 from settings import today
 from agent import build, model, turn
 from locations import resolve, ATLANTA
-from planner import CARDS, inventory, quote, audit, archive
+from planner import CARDS, inventory, quote, audit, archive, delete_saved
 
 load_dotenv()
 st.set_page_config(page_title="PlanBro AI", page_icon="🧭")
@@ -21,6 +22,7 @@ title.title("PlanBro AI")
 
 
 def restart(profile=None):
+    ss.pop("removal", None)
     ss.pop("graph", None)
     ss.restored = profile
     st.rerun()
@@ -242,24 +244,119 @@ with lab:
         st.info(audit(cat, dollars, card, p))
     else:
         st.info("Select a demo card in Demo wallet.")
+
+
+def request_removal(action, records):
+    ss.removal = (action, records)
+
+
+def cancel_removal():
+    ss.pop("removal", None)
+
+
+def confirm_removal():
+    action, records = ss.pop("removal")
+    try:
+        if records or os.path.exists("plans.sqlite"):
+            delete_saved("plans.sqlite", records, all_trips=action != "delete")
+    except ValueError as error:
+        ss.removal_error = str(error)
+        return
+    except sqlite3.Error:
+        ss.removal_error = (
+            "Couldn't update saved trips. Check the database and try again."
+        )
+        return
+    if action == "reset":
+        ss.clear()
+    ss.notice = {
+        "reset": "PlanBro reset. Your chat and saved trips are clear.",
+        "clear": "All saved trips deleted.",
+        "delete": "Saved trip deleted.",
+    }[action]
+
+
+def confirmation():
+    action, records = ss.removal
+    if action == "delete":
+        plan = records[0]["plan"]
+        message = f"Delete {plan['city']} on {plan['date']} ({plan['total']} per person) and its saved settings?"
+        label = "Delete trip"
+    else:
+        message = f"Delete all {len(records)} saved trips and their settings from this installation?"
+        label = "Delete all trips"
+        if action == "reset":
+            message += " This also clears this session’s chat, unsaved draft, preferences, calculator and demo wallet settings."
+            label = "Confirm reset"
+        else:
+            message += " Your current chat and preferences will stay."
+    with st.container(border=True):
+        st.warning(message + " This cannot be undone.")
+        cancel, confirm = st.columns(2)
+        cancel.button("Cancel", on_click=cancel_removal)
+        confirm.button(label, type="primary", on_click=confirm_removal)
+
+
 with book:
+    if "notice" in ss:
+        st.success(ss.pop("notice"))
+    if "removal_error" in ss:
+        st.error(ss.pop("removal_error"))
+    reviewing = "removal" in ss
+    target_id = None
+    if reviewing and ss.removal[0] == "delete":
+        target_id = ss.removal[1][0]["id"]
     if not saved:
         st.caption("Approved trips appear here.")
-    for i, item in enumerate(saved):
-        with st.expander(item["plan"]["city"] + " · " + item["plan"]["date"]):
-            show(item["plan"])
+    else:
+        st.caption(f"{len(saved)} saved · Newest first")
+    for item in saved:
+        i = item["id"]
+        plan = item["plan"]
+        details, remove = st.columns([4, 1])
+        remove.button(
+            "Delete",
+            icon=":material/delete:",
+            key=f"delete{i}",
+            disabled=reviewing,
+            on_click=request_removal,
+            args=("delete", [item]),
+        )
+        with details.expander(f"{plan['city']} · {plan['date']} · {plan['total']}"):
+            show(plan)
             if st.button(
                 "Start new chat with these settings",
                 key=f"restore{i}",
-                disabled=pending,
+                disabled=pending or reviewing,
             ):
                 restart(item["profile"])
             st.download_button(
                 "Download plan",
-                json.dumps(item["plan"], indent=2),
+                json.dumps(plan, indent=2),
                 "trip.json",
                 key=f"download{i}",
             )
+        if target_id == i:
+            confirmation()
+    st.divider()
+    clear, full = st.columns(2)
+    clear.button(
+        "Clear all saved trips",
+        disabled=reviewing or not saved,
+        on_click=request_removal,
+        args=("clear", saved),
+    )
+    full.button(
+        "Reset everything",
+        disabled=reviewing,
+        on_click=request_removal,
+        args=("reset", saved),
+    )
+    if reviewing and not any(item["id"] == target_id for item in saved):
+        confirmation()
+    st.caption(
+        "Reset also clears this chat and restores calculator and demo wallet defaults. Your API key and downloaded files stay untouched."
+    )
 with chat:
     if not state:
         st.chat_message("assistant").write(

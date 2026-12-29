@@ -32,6 +32,12 @@ For chat, create a private copy of .env.example named .env. Set OPENROUTER_MODEL
 [Walkthrough](ARCHITECTURE.md) · [Demo and evaluation](EVALUATION.md)
 
 
+### Managing saved trips
+
+**New chat** starts a fresh conversation and keeps saved trips. Under **Saved trips**, choose **Delete** next to one trip or **Clear all saved trips** to remove every saved plan and its settings while keeping the active chat. **Reset everything** also clears this session’s conversation, pending draft, preferences, consent and calculator inputs, including the demo wallet.
+
+Each deletion or reset requires confirmation. Cancel leaves the data unchanged. Deletion affects the shared local archive across sessions. Downloaded files, API credentials and other sessions’ in-memory chats remain untouched. PlanBro makes no reservations, so deleting a plan has no effect on any bookings made elsewhere.
+
 ### Exploring a draft
 
 Chat proposals include a suggested schedule with Google Maps search links. Times are illustrative. Seattle, Tacoma, Olympia and the Atlanta examples have built-in place suggestions. The planner can suggest other venues and adapt individual stops to preferences. Try “Keep Tacoma, but suggest a vegetarian dinner.” Missing names become local map searches. AI suggestions may be inaccurate. Check hours, prices, travel times, availability and award eligibility directly. The sample budget stays independent of the named venues. Approval saves the displayed stops with your plan.

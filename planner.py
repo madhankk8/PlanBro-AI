@@ -238,6 +238,13 @@ def forecast(code, day, profile=None):
     return "Forecast unavailable after two attempts. Offer indoor backup."
 
 
+def saved_rows(db):
+    return [
+        dict(json.loads(data), id=row_id)
+        for row_id, data in db.execute("SELECT id, data FROM plans ORDER BY id DESC")
+    ]
+
+
 def archive(path, record=None):
     with sqlite3.connect(path) as db:
         db.execute(
@@ -245,7 +252,22 @@ def archive(path, record=None):
         )
         if record:
             db.execute("INSERT INTO plans(data) VALUES (?)", (json.dumps(record),))
-        return [
-            json.loads(row[0])
-            for row in db.execute("SELECT data FROM plans ORDER BY id DESC LIMIT 10")
-        ]
+        return saved_rows(db)
+
+
+def delete_saved(path, expected, *, all_trips=False):
+    """Reject stale confirmations, including a reused SQLite row ID."""
+    if not all_trips and len(expected) != 1:
+        raise ValueError("Select one saved trip.")
+    with sqlite3.connect(path) as db:
+        db.execute("BEGIN IMMEDIATE")
+        current = saved_rows(db)
+        unchanged = current == expected if all_trips else expected[0] in current
+        if not unchanged:
+            raise ValueError(
+                "Saved trips changed. Please review the list and try again."
+            )
+        if all_trips:
+            db.execute("DELETE FROM plans")
+        else:
+            db.execute("DELETE FROM plans WHERE id=?", (expected[0]["id"],))
