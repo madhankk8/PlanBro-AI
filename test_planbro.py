@@ -643,3 +643,62 @@ def test_us_weather_and_grounding(monkeypatch):
     params = get.call_args.kwargs["params"]
     assert params["timezone"] == "auto"
     assert (params["latitude"], params["longitude"]) == inventory(p)["GET01"][2:4]
+
+
+def test_tacoma_schedule_survives_approval(tmp_path):
+    from urllib.parse import urlparse, parse_qs
+
+    path = tmp_path / "db"
+    g = build(fake(call("present", key="GET01-cash")), path)
+    p = P | dict(origin="Seattle, WA", duration="Overnight")
+    g.invoke(turn({}, "Plan a getaway", p), CFG)
+    plan = g.get_state(CFG).interrupts[0].value["plan"]
+    assert plan["total"] == "$173.00" and plan["cashback"] == "$6.39"
+    assert [s["place"] for s in plan["stops"]] == [
+        "Museum of Glass",
+        "Hotel Murano",
+        "The Fish Peddler",
+        "Art House Cafe",
+    ]
+    assert (
+        date.fromisoformat(plan["stops"][-1]["date"]).toordinal()
+        == date.today().toordinal() + 1
+    )
+    for stop in plan["stops"]:
+        url = urlparse(stop["map_url"])
+        assert url.hostname == "www.google.com"
+        assert parse_qs(url.query)["query"] == [stop["place"] + ", Tacoma, WA"]
+    assert not path.exists()
+    g.invoke(Command(resume=True), CFG)
+    assert archive(path)[0]["plan"] == plan
+
+
+def test_model_stop_safety_and_search_fallback(tmp_path):
+    g = build(
+        fake(
+            call(
+                "present",
+                key="DAY01-cash",
+                activity="Museum of Fine Arts",
+                meal="[deal](https://example.com)",
+                cafe="$1 guaranteed",
+            )
+        ),
+        tmp_path / "db",
+    )
+    g.invoke(turn({}, "Plan a day trip", P | dict(origin="Boston, MA")), CFG)
+    plan = g.get_state(CFG).interrupts[0].value["plan"]
+    assert [s["source"] for s in plan["stops"]] == ["search", "model", "search"]
+    assert "Museum of Fine Arts" in plan["route"]
+    assert "example.com" not in str(plan)
+
+
+def test_explicit_dinner_preference_overrides_only_meal(tmp_path):
+    g = build(
+        fake(call("present", key="GET01-cash", meal="Quickie Too", tailored=["meal"])),
+        tmp_path / "db",
+    )
+    g.invoke(turn({}, "Vegetarian meal in Tacoma", P | dict(origin="Seattle, WA")), CFG)
+    stops = g.get_state(CFG).interrupts[0].value["plan"]["stops"]
+    assert stops[2]["place"] == "Quickie Too"
+    assert [s["source"] for s in stops] == ["guide", "guide", "model", "guide"]

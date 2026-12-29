@@ -32,6 +32,10 @@ For chat, create a private copy of .env.example named .env. Set OPENROUTER_MODEL
 [Walkthrough](ARCHITECTURE.md) · [Demo and evaluation](EVALUATION.md)
 
 
+### Exploring a draft
+
+Chat proposals include a suggested schedule with Google Maps search links. Times are illustrative. Seattle, Tacoma, Olympia and the Atlanta examples have built-in place suggestions. The planner can suggest other venues and adapt individual stops to preferences. Try “Keep Tacoma, but suggest a vegetarian dinner.” Missing names become local map searches. AI suggestions may be inaccurate. Check hours, prices, travel times, availability and award eligibility directly. The sample budget stays independent of the named venues. Approval saves the displayed stops with your plan.
+
 ### Reading a quote
 
 The headline amount is the traveler's share including personal commitments. Group expenses exclude those commitments and use unsplit prices. Shared amounts round up to the cent, so multiplying the rounded share may differ slightly from group expenses. Approval saves only the displayed snapshot. A cost comparison alone cannot be saved. Ask for an itinerary to open review.

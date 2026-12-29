@@ -104,7 +104,28 @@ def show(plan):
         + plan.get("origin", ATLANTA)
         + " · Estimated drive only. Verify the route before traveling."
     )
-    st.write(plan["route"])
+    if plan.get("stops"):
+        st.markdown("#### Suggested itinerary")
+        st.caption(
+            "Map links open searches. Check venue hours, availability and prices. The sample budget uses separate estimates."
+        )
+        last = None
+        for stop in plan["stops"]:
+            if stop["date"] != last:
+                last = stop["date"]
+                st.markdown(date.fromisoformat(last).strftime("**%A, %B %d**"))
+            st.markdown(
+                f"**{stop['time']}** · {stop['label']} · [{stop['place']}]({stop['map_url']})"
+            )
+            if stop["tip"]:
+                st.caption(stop["tip"])
+        if any(stop["source"] == "model" for stop in plan["stops"]):
+            st.caption(
+                "Includes unverified AI venue suggestions. Confirm the location on the map."
+            )
+        st.markdown("#### Estimated costs per person")
+    else:
+        st.write(plan["route"])
     st.caption("Your price change vs base · " + plan["price_change"])
     st.text("\n".join(plan["breakdown"]))
     st.text(f"Already paid {plan['committed']} · Left {plan['remaining']}")
