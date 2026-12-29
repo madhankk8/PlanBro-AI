@@ -54,6 +54,25 @@ def directory():
     return by_zip, names, centers
 
 
+class AmbiguousCity(ValueError):
+    def __init__(self, city):
+        self.city = city.title()
+        super().__init__(
+            f"Which state is {self.city} in? You can also give a ZIP code."
+        )
+
+
+@lru_cache(maxsize=1)
+def city_index():
+    # Group postal cities, not ZIPs. Include accepted aliases and deduplicate them.
+    index = {}
+    for qualified, cities in directory()[1].items():
+        name, _, state = qualified.rpartition(" ")
+        if name and state.upper() in STATES:
+            index.setdefault(name, set()).update(cities)
+    return index
+
+
 def resolve(value):
     key = normalize(value)
     if key in ("atl", "atlanta ga"):
@@ -66,9 +85,13 @@ def resolve(value):
             key = key[: -len(name)] + abbr.lower()
             break
     matches = names.get(key, set())
+    if not matches:
+        matches = city_index().get(key, set())
+        if len(matches) > 1:
+            raise AmbiguousCity(key)
     if len(matches) != 1:
         raise ValueError(
-            "Which U.S. city are you starting from? Include the state abbreviation (Seattle, WA) or a five-digit ZIP code."
+            "I couldn't match that location. Check the city name or try a five-digit U.S. ZIP code."
         )
     return next(iter(matches))
 
@@ -161,11 +184,11 @@ def samples(origin):
     return trips
 
 
-def stated_origin(text):
+def stated_origin(text, *, allow_bare=False):
     """Recognize literal starting places even if the model misses the field."""
     source = normalize(text.strip().rstrip("!?"))
     match = re.search(
-        r"\b(?:from|based in|live in|located in|starting in|leaving|i am in|i.m in|origin) +",
+        r"\b(?:from|based in|live in|located in|home in|starting in|leaving|i am in|i.m in|origin) +",
         source,
     )
     words = source[match.end() if match else 0 :].split()
@@ -175,14 +198,26 @@ def stated_origin(text):
         if not match and n != len(words):
             continue
         value = " ".join(words[:n])
+        if not match and not allow_bare and words[-1].upper() not in STATES:
+            continue
+        # "Springfield in July" does not designate Indiana.
         if (
-            words[n - 1].upper() not in STATES
-            and words[n - 1] != "atl"
-            and not re.fullmatch(r"\d{5}", value)
-            and not any(value.endswith(" " + state) for state in FULL_NAMES)
+            n < len(words)
+            and words[n - 1] in {"in", "or"}
+            and not re.search(r"(?:,\s*(?:in|or)\b|\b(?:IN|OR)\b)", text)
         ):
             continue
+        if (
+            n < len(words)
+            and words[n].upper() in STATES
+            and words[n] not in {"in", "or", "me", "hi", "ok"}
+        ):
+            # Never silently drop an explicit but mismatched state.
+            if value in city_index():
+                raise ValueError("Please check that city and state or give a ZIP code.")
         try:
             return resolve(value)
+        except AmbiguousCity:
+            raise
         except ValueError:
             continue

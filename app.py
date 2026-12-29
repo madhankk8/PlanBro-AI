@@ -186,7 +186,7 @@ with lab:
             key="change",
         )
 
-    start = st.text_input("Calculator starting city, state or ZIP", profile["origin"])
+    start = st.text_input("Calculator starting city or ZIP", profile["origin"])
     try:
         p["origin"] = resolve(start)
         trips = inventory(p)
@@ -229,7 +229,7 @@ with chat:
         st.chat_message("assistant").write(
             "I've loaded your saved preferences. What would you like to change?"
             if ss.get("restored")
-            else "Hey, where are you starting from? Share a U.S. city and state or ZIP. Tell me what sounds fun and I’ll ask about the rest."
+            else "Hey, where are you starting from? Share a U.S. city or ZIP. Tell me what sounds fun and I’ll ask about the rest."
         )
         st.caption(
             "Try “Surprise me this weekend” or “Plan an overnight trip from Seattle, WA for two this weekend under $250 each.”"

@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from planner import inventory, quote
-from locations import ATLANTA, resolve, normalize, zone, stated_origin
+from locations import AmbiguousCity, ATLANTA, resolve, normalize, zone, stated_origin
 
 MONEY = {"budget", "committed", "cap"}
 
@@ -27,7 +27,7 @@ class TripChanges(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     origin: str | None = Field(
         None,
-        description="Starting city and two-letter state, or ZIP. Never the destination.",
+        description="Starting city, with state only when provided, or ZIP. Never the destination.",
     )
     people: int | None = Field(None, ge=1, le=4)
     budget: int | None = Field(None, ge=0, le=10000, description="Whole USD per person")
@@ -153,7 +153,7 @@ def grounded(profile, raw, text):
     return raw
 
 
-def apply(profile, changes, text="", *, confirmed=None, asking=""):
+def apply(profile, changes, text="", *, confirmed=None, asking="", unresolved=None):
 
     raw = {k: v for k, v in changes.items() if v is not None}
     party = explicit_party(text)
@@ -212,7 +212,16 @@ def apply(profile, changes, text="", *, confirmed=None, asking=""):
                 "Please use YYYY-MM-DD for the departure date."
             ) from None
     patch = grounded(profile, patch, text)
-    literal = stated_origin(text)
+    try:
+        literal = stated_origin(text, allow_bare=asking == "origin")
+    except AmbiguousCity as exc:
+        if unresolved is None:
+            raise SettingError(str(exc)) from None
+        unresolved.append(exc.city)
+        patch.pop("origin", None)
+        literal = None
+    except ValueError as exc:
+        raise SettingError(str(exc)) from None
     if literal:
         patch["origin"] = literal
     elif "origin" in patch:

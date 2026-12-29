@@ -702,3 +702,58 @@ def test_explicit_dinner_preference_overrides_only_meal(tmp_path):
     stops = g.get_state(CFG).interrupts[0].value["plan"]["stops"]
     assert stops[2]["place"] == "Quickie Too"
     assert [s["source"] for s in stops] == ["guide", "guide", "model", "guide"]
+
+
+def test_seattle_prompt_without_state(monkeypatch, tmp_path):
+    weather = MagicMock(return_value="46% rain")
+    monkeypatch.setattr("agent.forecast", weather)
+    llm = fake(
+        call("present", key="GET01-cash"),
+        patches=[dict(people=2, budget=250, duration="Overnight")],
+    )
+    g = build(llm, tmp_path / "db")
+    msg = "Bro, plan an overnight getaway from Seattle this weekend for me and my best friend. Our budget is $250 per person. We love museums and good vegetarian food. Check the weather and maximize our credit card rewards."
+    s = g.invoke(turn({}, msg, P, known=[]), CFG)
+    assert s["profile"]["origin"] == "Seattle, WA" and not s["asking"]
+    assert g.get_state(CFG).interrupts[0].value["plan"]["city"] == "Tacoma, WA"
+    weather.assert_called_once()
+
+
+@pytest.mark.parametrize("answer", ["IL", "Illinois", "Springfield, IL"])
+def test_state_only_clarification(tmp_path, answer):
+    llm = fake(
+        call("present", key="INN01-cash"),
+        patches=[
+            dict(origin="Springfield, MA", people=2, budget=275, duration="Overnight")
+        ],
+    )
+    g = build(llm, tmp_path / "db")
+    msg = "Plan an overnight trip from Springfield this weekend for two at $275 each"
+    s = g.invoke(turn({}, msg, P, known=[]), CFG)
+    assert (
+        s["asking"] == "origin"
+        and "Which state is Springfield" in s["messages"][-1].text
+    )
+    assert not llm.planner.invoke.called
+    s = g.invoke(turn(s, answer, s["profile"]), CFG)
+    plan = g.get_state(CFG).interrupts[0].value["plan"]
+    assert plan["origin"] == "Springfield, IL" and plan["budget"] == "$275.00"
+    assert not s["pending_city"]
+
+
+def test_city_only_lookup_and_grounding():
+    from locations import resolve, stated_origin, AmbiguousCity
+
+    assert resolve("SEATTLE") == "Seattle, WA"
+    assert resolve("san francisco") == "San Francisco, CA"
+    assert stated_origin("I'm in Chicago this weekend") == "Chicago, IL"
+    assert stated_origin("Travel from Los Angeles to Seattle") == "Los Angeles, CA"
+    assert stated_origin("Go to Seattle") is None
+    assert stated_origin("solo") is None
+    with pytest.raises(AmbiguousCity):
+        resolve("Portland")
+    with pytest.raises(AmbiguousCity):
+        stated_origin("Plan a getaway from Springfield in July")
+    assert stated_origin("Plan a getaway from Portland, OR in July") == "Portland, OR"
+    with pytest.raises(ValueError):
+        stated_origin("From Seattle, TX")
