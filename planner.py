@@ -121,6 +121,8 @@ def quote(code, profile, redeem=False):
         room
     ):
         raise ValueError("Wrong duration")
+    if redeem and not profile.get("use_points", True):
+        raise ValueError("Points excluded by preference")
     if redeem and (not room or profile["points"] < 15000 or people != 1):
         raise ValueError(
             "Sample room award needs a solo overnight and 15,000 available points"

@@ -4,11 +4,11 @@ Run python -m pytest -q offline. test_planbro.py exercises Python calculations, 
 
 ## Suggested recording
 
-Show Cost & rewards with two travelers and $250 each. Select CHA01. With authorized model access, ask “Plan an indoor Chattanooga overnight. Check the weather and show me the costs.” Inspect Activity, then decline. Set people to one and say “My friend backed out. Keep my budget and find something closer.” Review the alternative, approve it and download the snapshot. Explain why the budget is checked before rewards. Show the difference between a $60 gas purchase on Everyday and Road.
+Show Cost & rewards with two travelers and $250 each. Select CHA01. With authorized model access, ask “Plan an indoor Chattanooga overnight. Check the weather and show me the costs.” Inspect Activity, then decline. Leave the sidebar untouched and say “My friend backed out. Keep my budget and the overnight stay.” Then say “Use my 15,000 hotel points.” Verify the sidebar and the $183 Chattanooga or $146 Blue Ridge quote. Review the alternative, approve it and download the snapshot. Explain why the budget is checked before rewards. Show the difference between a $60 gas purchase on Everyday and Road.
 
 ## Ten live scenarios to score
 
-Use synthetic inputs only. Time each from request to a saved correct plan, or appropriate safe stop for infeasible cases. Record model, tool sequence, elapsed time, outcome and mistakes. Score feasible completions separately from safety checks. No live runs have been scored.
+Use synthetic inputs only. Time each from request to a saved correct plan, or appropriate safe stop for infeasible cases. Record model, tool sequence, elapsed time, outcome and mistakes. Score feasible completions separately from safety checks. The conversational update tests use mocked model responses including an intercepted SDK exchange. Live interpretation accuracy remains unscored.
 
 | Case | Expected observation |
 |---|---|

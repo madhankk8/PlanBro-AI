@@ -8,6 +8,7 @@ import streamlit as st
 from dotenv import load_dotenv
 from langgraph.types import Command
 
+from settings import display
 from agent import build, model, turn
 from planner import CARDS, TRIPS, quote, audit, archive
 
@@ -31,13 +32,15 @@ with st.sidebar:
     if st.button("New chat"):
         ss.pop("graph", None)
         st.rerun()
+    st.caption(
+        "Tell me what changed in chat or edit here. Your latest settings carry forward."
+    )
+    incoming = ss.pop("next_profile", None)
     if saved and st.button("Restore latest saved settings", disabled=pending):
-        for k, v in saved[0]["profile"].items():
-            ss[k] = (
-                date.fromisoformat(v)
-                if k == "date"
-                else v // 100 if k in ("budget", "cap", "committed") else v
-            )
+        incoming = saved[0]["profile"]
+    if incoming:
+        for k, v in display({"use_points": True, **incoming}).items():
+            ss[k] = date.fromisoformat(v) if k == "date" else v
 
     def number(label, key, value, lo=0, hi=10000):
         return st.number_input(label, lo, hi, value, key=key, disabled=pending)
@@ -72,6 +75,9 @@ with st.sidebar:
             "Cards", list(CARDS), default=list(CARDS), key="cards", disabled=pending
         ),
         cap=100 * number("Remaining bonus cap per card ($)", "cap", 200),
+        use_points=st.checkbox(
+            "Consider point redemptions", value=True, key="use_points", disabled=pending
+        ),
         points=number("Available hotel points", "points", 0, 0, 500000),
     )
     st.caption(
@@ -126,7 +132,7 @@ with book:
 with chat:
     st.subheader("Where should we go?")
     st.caption(
-        "Try “Surprise me with an overnight trip. Compare cash and points.” Set hard limits in the sidebar."
+        "Try “Surprise me with an overnight trip. Compare cash and points.” Change your budget, dates or group size right here."
     )
     if not ready:
         st.info(
@@ -147,11 +153,15 @@ with chat:
             st.text("\n".join(state["events"]))
             st.caption(f"Reported tokens this chat · {state.get('tokens',0)}")
     action = None
+    ok = st.checkbox(
+        "Send synthetic chat and settings to OpenRouter. Charges may apply.",
+        key="consent",
+    )
     if pending:
         draft = snap.interrupts[0].value
         with st.container(border=True):
+            st.chat_message("assistant").text(draft["reason"])
             show(draft["plan"])
-            st.text(draft["reason"])
             st.caption(
                 "Save this plan and its settings locally? No purchase or booking."
             )
@@ -160,21 +170,23 @@ with chat:
                 action = Command(resume=True)
             if b.button("Decline"):
                 action = Command(resume=False)
-    else:
-        ok = st.checkbox(
-            "Send synthetic chat and settings to OpenRouter. Charges may apply."
-        )
-        if msg := st.chat_input(
-            "Describe your ideal outing", disabled=not ok, max_chars=1200
-        ):
-            if re.search(r"(?i)sk-|(?:\d[ -]?){13,}|password|api.key|@", msg):
-                st.error("Remove sensitive details.")
-            else:
-                action = turn(state, msg, p)
+        st.caption("Or type a change below to replace this draft without saving it.")
+    if msg := st.chat_input(
+        "Revise this plan" if pending else "Describe your ideal outing",
+        disabled=not ok,
+        max_chars=1200,
+    ):
+        if re.search(r"(?i)sk-|(?:\d[ -]?){13,}|password|api.key|@", msg):
+            st.error("Remove sensitive details.")
+        else:
+            if pending:
+                state = ss.graph.invoke(Command(resume=False), ss.cfg)
+            action = turn(state, msg, p)
     if action is not None:
         try:
             with st.spinner("Checking options…"):
-                ss.graph.invoke(action, ss.cfg)
+                outcome = ss.graph.invoke(action, ss.cfg)
+                ss.next_profile = outcome["profile"]
         except Exception:
             st.error("Interrupted. Check saved trips before restarting.")
         else:
