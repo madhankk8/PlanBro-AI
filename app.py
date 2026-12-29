@@ -104,7 +104,12 @@ def preferences(p):
 
 def show(plan):
     st.subheader(plan["city"] + " · " + plan["total"] + " per person")
-    if "group_cost" in plan:
+    if "group_budget" in plan:
+        st.text(
+            f"Budget per person {plan['budget']} · Group budget {plan['group_budget']}"
+        )
+        st.caption(f"Group expenses before personal commitments · {plan['group_cost']}")
+    elif "group_cost" in plan:
         st.text(
             f"Group trip expenses {plan['group_cost']} before personal commitments · Your limit {plan['budget']}"
         )

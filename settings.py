@@ -78,6 +78,51 @@ def explicit_party(text):
     return None
 
 
+# TripChanges uses whole dollars. Never turn a personal limit into a group total.
+_AMOUNT = r"(?<![\w.,$-])(?:USD\s*|\$\s*)?(?P<amount>\d{1,3}(?:,\d{3})+|\d+)(?P<fraction>\.\d+)?(?!\w|[.,]\d)\s*(?:USD\b|dollars?\b|bucks\b)?"
+_PERSON = r"(?:per[ -](?:person|travell?er|head)|each|a person|/\s*(?:person|travell?er|pp)|pp)\b"
+_PERSONAL_LIMIT = re.compile(rf"{_AMOUNT}\s*{_PERSON}", re.I)
+_BUDGET_LIMIT = re.compile(
+    rf"\b(?:budget|spending limit|{_PERSON}\s+limit)(?:\s+{_PERSON})?\s*(?:is|of|to|at|=|:)?\s*{_AMOUNT}",
+    re.I,
+)
+
+
+def explicit_budget(text):
+    """Return a stated personal budget in whole dollars, independent of the model."""
+    for pattern in (_PERSONAL_LIMIT, _BUDGET_LIMIT):
+        amounts = set()
+        for match in pattern.finditer(text):
+            before = text[: match.start()]
+            after = text[match.end() :]
+            if re.search(
+                r"\b(?:paid|spent|costs?|tickets? (?:are|cost)|hotel costs?|save|saving|increase by|reduce by)\s*$",
+                before,
+                re.I,
+            ):
+                continue
+            if pattern is _BUDGET_LIMIT and (
+                re.search(r"\b(?:group|combined|total)\s*$", before, re.I)
+                or re.match(
+                    r"\s*(?:total|combined|for (?:both|all|the group)|points?|travell?ers?|people|minutes?|hours?|miles?)\b",
+                    after,
+                    re.I,
+                )
+            ):
+                continue
+            if match["fraction"] and match["fraction"] not in (".0", ".00"):
+                raise SettingError(
+                    "Please give the budget per person in whole dollars."
+                )
+            amounts.add(int(match["amount"].replace(",", "")))
+        if len(amounts) > 1:
+            raise SettingError(
+                "I found multiple budgets. What is the new limit per person in whole dollars?"
+            )
+        if amounts:
+            return amounts.pop()
+
+
 # The model proposes changes. Require independent evidence in the latest turn
 # before a proposal may overwrite a previously confirmed setting.
 CUES = {
@@ -96,7 +141,7 @@ CUES = {
 }
 
 
-def grounded(profile, raw, text):
+def grounded(profile, raw, text, personal_limit=None):
     if not text:
         return raw
     for field, pattern in CUES.items():
@@ -106,10 +151,26 @@ def grounded(profile, raw, text):
         r"\b(?:cards?|wallet|everyday|table)\b", text, re.I
     ):
         raw.pop("cards")
-    if "budget" in raw and not re.search(
-        r"\d|hundred|thousand|double|half", text, re.I
-    ):
-        raw.pop("budget")
+    if personal_limit is not None:
+        raw["budget"] = personal_limit
+    elif "budget" in raw:
+        # A headcount, point balance or price change is not a new spending limit.
+        amounts = {
+            int(m["amount"].replace(",", ""))
+            for m in re.finditer(_AMOUNT, text, re.I)
+            if m["fraction"] in (None, ".0", ".00")
+            and ("$" in m[0] or re.search(r"usd|dollars?|bucks", m[0], re.I))
+        }
+        if (
+            raw["budget"] not in amounts
+            or raw.get("people", profile["people"]) != profile["people"]
+            or re.search(
+                r"\b(?:keep|unchanged|original|same|paid|spent|price|cap|total|combined|group budget)\b",
+                text,
+                re.I,
+            )
+        ):
+            raw.pop("budget")
     if "points" in raw and not re.search(r"\d|thousand|zero|no points", text, re.I):
         raw.pop("points")
     if "use_points" in raw and not re.search(
@@ -232,6 +293,11 @@ def apply(profile, changes, text="", *, confirmed=None, asking="", unresolved=No
             == profile["duration"].lower()
         ):
             raw.pop("clarify", None)
+    personal_limit = explicit_budget(text)
+    if personal_limit is not None:
+        raw["budget"] = personal_limit
+    elif text and "people" in raw and raw["people"] != profile["people"]:
+        raw.pop("budget", None)
     for k in MONEY | {"drive", "people", "points", "change"}:
         value = raw.get(k)
         if isinstance(value, str) and re.fullmatch(
@@ -270,7 +336,7 @@ def apply(profile, changes, text="", *, confirmed=None, asking="", unresolved=No
             raise SettingError(
                 "Please use YYYY-MM-DD for the departure date."
             ) from None
-    patch = grounded(profile, patch, text)
+    patch = grounded(profile, patch, text, personal_limit)
     try:
         literal = stated_origin(text, allow_bare=asking == "origin")
     except AmbiguousCity as exc:

@@ -192,6 +192,7 @@ def quote(code, profile, redeem=False):
         committed=usd(profile["committed"]),
         total=usd(total),
         budget=usd(profile["budget"]),
+        group_budget=usd(profile["budget"] * people),
         # Exact group cost excludes personal commitments and share rounding.
         group_cost=usd(
             100 * gas

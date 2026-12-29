@@ -23,6 +23,10 @@ Use synthetic inputs only. Time each from request to a saved correct plan, or ap
 | Decline snapshot | No new saved record |
 | $20 unrelated commitment for two at $250 each | CHA01 exceeds limit by $2 per person with that commitment |
 
+## Per-person budget regression
+
+Replay the Seattle prompt in the recording guide with the model proposing $500 for a stated $250 per person. Python must use $250 each, show a $500 group budget, and leave $77 per traveler after the $173 estimate. When the friend cancels, even a second $500 proposal must leave the solo limit at $250. Check the $11 shortfall and the $139 remaining after applying 15,000 points. Confirm that the saved snapshot holds the solo budget.
+
 ## Regression replay
 
 The offline suite injects incorrect model prose based on observed failures. It checks that a shared Chattanooga trip displays $232 per person and $464 in group expenses, with the correct forecast date. Changing to solo removes old quotes and yields $354, which exceeds the $250 limit by $104. With 15,000 points the solo award costs $183. No record is written until approval. This tests handling of model outputs, not live language interpretation.

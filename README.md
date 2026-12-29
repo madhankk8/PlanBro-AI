@@ -50,7 +50,7 @@ Chat proposals include a suggested schedule with Google Maps search links. Times
 
 ### Reading a quote
 
-The headline amount is the traveler's share including personal commitments. Group expenses exclude those commitments and use unsplit prices. Shared amounts round up to the cent, so multiplying the rounded share may differ slightly from group expenses. Approval saves only the displayed snapshot. A cost comparison alone cannot be saved. Ask for an itinerary to open review.
+The headline amount is the traveler's share including personal commitments. Python reads explicit whole-dollar limits such as “$250 per person” or “$250 each” directly from chat. Changing the party size changes the group budget and the split costs. The personal limit stays fixed until you state a new one. Group expenses exclude those commitments and use unsplit prices. Shared amounts round up to the cent, so multiplying the rounded share may differ slightly from group expenses. Approval saves only the displayed snapshot. A cost comparison alone cannot be saved. Ask for an itinerary to open review.
 
 Open **Activity · latest turn** to see setting changes and why each price passed or failed. Only a matching forecast for the current destination and departure date appears on the proposal. Weather for the return day remains unknown.
 

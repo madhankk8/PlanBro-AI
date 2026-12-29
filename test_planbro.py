@@ -723,13 +723,15 @@ def test_seattle_prompt_without_state(monkeypatch, tmp_path):
     monkeypatch.setattr("agent.forecast", weather)
     llm = fake(
         call("present", key="GET01-cash"),
-        patches=[dict(people=2, budget=250, duration="Overnight")],
+        patches=[dict(people=2, budget=500, duration="Overnight")],
     )
     g = build(llm, tmp_path / "db")
     msg = "Bro, plan an overnight getaway from Seattle this weekend for me and my best friend. Our budget is $250 per person. We love museums and good vegetarian food. Check the weather and maximize our credit card rewards."
     s = g.invoke(turn({}, msg, P, known=[]), CFG)
     assert s["profile"]["origin"] == "Seattle, WA" and not s["asking"]
     assert g.get_state(CFG).interrupts[0].value["plan"]["city"] == "Tacoma, WA"
+    assert s["profile"]["budget"] == 25000
+    assert g.get_state(CFG).interrupts[0].value["plan"]["remaining"] == "$77.00"
     weather.assert_called_once()
 
 
@@ -984,8 +986,8 @@ def test_week3_recording_flow(monkeypatch, tmp_path):
         call("present", key="GET01-cash"),
         call("present", key="GET01-award"),
         patches=[
-            dict(people=2, budget=250, duration="Overnight"),
-            dict(people=1),
+            dict(people=2, budget=500, duration="Overnight"),
+            dict(people=1, budget=500),
             dict(points=15000, use_points=True),
         ],
     )
@@ -1006,6 +1008,10 @@ def test_week3_recording_flow(monkeypatch, tmp_path):
         "Tacoma, WA · $173.00" in h.value for h in a.subheader
     )
     assert any("$6.39" in c.value for c in a.caption)
+    assert any(
+        "Budget per person $250.00 · Group budget $500.00" in t.value for t in a.text
+    )
+    assert any("Left $77.00" in t.value for t in a.text)
     weather.assert_called_once()
     a.chat_input[0].set_value(cancel).run()
     assert any(r"Over budget by \$11.00" in m.value for m in a.markdown)
@@ -1017,6 +1023,61 @@ def test_week3_recording_flow(monkeypatch, tmp_path):
     (record,) = archive("plans.sqlite")
     assert (
         record["plan"]["remaining"] == "$139.00"
+        and record["plan"]["budget"] == record["plan"]["group_budget"] == "$250.00"
         and record["profile"]["diet"] == "Vegetarian"
     )
     assert any("Tacoma" in e.label for e in a.expander) and not a.exception
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Our budget is $250 per person.", 250),
+        ("Four travelers, $190 each", 190),
+        ("budget per person is $315", 315),
+        ("$1,200.00 per traveler", 1200),
+        ("USD 290/person", 290),
+        ("250 per person", 250),
+        ("Our budget is $500 total, $250 per person", 250),
+        ("Change to 3 people with a budget of $310 each", 310),
+    ],
+)
+def test_personal_budget_overrides_model(text, expected):
+    from settings import apply
+
+    for model in ({}, {"budget": expected * 2}, {"budget": "incorrect"}):
+        confirmed = set()
+        result = apply(P | dict(budget=10000), model, text, confirmed=confirmed)
+        assert result["budget"] == expected * 100 and "budget" in confirmed
+
+
+def test_personal_limit_survives_group_changes():
+    from settings import apply
+
+    p = P | dict(budget=27500)
+    for people in (4, 1, 3, 2):
+        p = apply(
+            p,
+            dict(people=people, budget=people * 275),
+            f"We are now {people} travelers, keep my original budget.",
+        )
+        assert p["people"] == people and p["budget"] == 27500
+        q = quote("ATL01", p)
+        assert q["budget"] == "$275.00" and q["group_budget"] == f"${people*275:,.2f}"
+    assert apply(p, dict(budget=60), "I paid $60 each for tickets.")["budget"] == 27500
+    assert (
+        apply(p, dict(people=3, budget=900), "Make it 3 travelers at $300 each")[
+            "budget"
+        ]
+        == 30000
+    )
+
+
+@pytest.mark.parametrize(
+    "text", ["$200 each or $300 each", "$250.50 per person", "$10,001 per person"]
+)
+def test_unclear_or_invalid_personal_limit(text):
+    from settings import apply, SettingError
+
+    with pytest.raises(SettingError):
+        apply(P, dict(budget=500), text)
