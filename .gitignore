@@ -1,0 +1,17 @@
+.env*
+!.env.example
+*.db*
+*.sqlite*
+*.log
+*.pem
+*.key
+*secret*
+*credential*
+*token*
+*private*
+*.csv
+*.json
+.streamlit/
+.venv/
+__pycache__/
+.pytest_cache/

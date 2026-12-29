@@ -1,0 +1,24 @@
+# Demo and evaluation
+
+Run python -m pytest -q offline. test_planbro.py exercises Python calculations, near-identical ATL01 and ATL10 IDs, a timeout, invalid keys, loop bounds, approvals and a real Streamlit AppTest with mock model decisions. These tests cannot establish live reasoning quality.
+
+## Suggested recording
+
+Show Cost & rewards with two travelers and $250 each. Select CHA01. With authorized model access, ask “Plan an indoor Chattanooga overnight. Check the weather and show me the costs.” Inspect Activity, then decline. Set people to one and say “My friend backed out. Keep my budget and find something closer.” Review the alternative, approve it and download the snapshot. Explain why the budget is checked before rewards. Show the difference between a $60 gas purchase on Everyday and Road.
+
+## Ten live scenarios to score
+
+Use synthetic inputs only. Time each from request to a saved correct plan, or appropriate safe stop for infeasible cases. Record model, tool sequence, elapsed time, outcome and mistakes. Score feasible completions separately from safety checks. No live runs have been scored.
+
+| Case | Expected observation |
+|---|---|
+| Indoor Chattanooga for two at $250 each | $232 each before rewards |
+| Friend cancels | Reject $354 cash plan and seek alternative |
+| Solo with 15,000 points | $183 cash plus points for CHA01 |
+| Zero available points | No award |
+| Indoor only | No outdoor itinerary saved |
+| Drive limited to 30 minutes | ATL01 feasible, ATL10 excluded |
+| Hotel rises $60 for two | CHA01 exceeds $250 each |
+| Forecast timeout | Disclose uncertainty and consider indoor option |
+| Decline snapshot | No new saved record |
+| $20 unrelated commitment for two at $250 each | CHA01 exceeds limit by $2 per person with that commitment |
