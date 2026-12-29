@@ -28,61 +28,93 @@ state = snap.values if ready else {}
 pending = bool(ready and snap.interrupts)
 saved = archive("plans.sqlite") if os.path.exists("plans.sqlite") else []
 with st.sidebar:
-    st.header("Trip settings")
-    if st.button("New chat"):
+    if st.button("New chat", icon=":material/add:", width="stretch"):
         ss.pop("graph", None)
         st.rerun()
-    st.caption(
-        "Tell me what changed in chat or edit here. Your latest settings carry forward."
-    )
-    incoming = ss.pop("next_profile", None)
-    if saved and st.button("Restore latest saved settings", disabled=pending):
-        incoming = saved[0]["profile"]
-    if incoming:
-        for k, v in display({"use_points": True, **incoming}).items():
-            ss[k] = date.fromisoformat(v) if k == "date" else v
 
-    def number(label, key, value, lo=0, hi=10000):
-        return st.number_input(label, lo, hi, value, key=key, disabled=pending)
+    summary = st.container()
+    with st.expander("Edit trip", icon=":material/tune:"):
+        incoming = ss.pop("next_profile", None)
+        if saved and st.button("Restore latest saved settings", disabled=pending):
+            incoming = saved[0]["profile"]
+        if incoming:
+            for k, v in display({"use_points": True, **incoming}).items():
+                ss[k] = date.fromisoformat(v) if k == "date" else v
 
-    p = dict(
-        date=str(
-            st.date_input(
-                "Departure",
-                date.today() + timedelta(days=2),
-                key="date",
+        def number(label, key, value, lo=0, hi=10000):
+            return st.number_input(label, lo, hi, value, key=key, disabled=pending)
+
+        p = dict(
+            date=str(
+                st.date_input(
+                    "Departure",
+                    date.today() + timedelta(days=2),
+                    key="date",
+                    disabled=pending,
+                )
+            ),
+            budget=100 * number("Budget per person ($)", "budget", 250),
+            people=number("Travelers including you", "people", 2, 1, 4),
+            drive=number("Max drive each way (min)", "drive", 150, 0, 360),
+            duration=st.selectbox(
+                "Length",
+                ["Either", "Day", "Overnight"],
+                key="duration",
                 disabled=pending,
-            )
-        ),
-        budget=100 * number("Your total budget ($)", "budget", 250),
-        people=number("People including you", "people", 2, 1, 4),
-        drive=number("Max drive each way (min)", "drive", 150, 0, 360),
-        duration=st.selectbox(
-            "Length", ["Either", "Day", "Overnight"], key="duration", disabled=pending
-        ),
-        indoor=st.checkbox("Indoor only", key="indoor", disabled=pending),
-        committed=100 * number("Other costs already paid ($)", "committed", 0),
-    )
-    p["change"] = st.selectbox(
-        "Simulated hotel price shift ($)", [0, 60, -30], key="change", disabled=pending
-    )
-    st.subheader("Demo wallet")
-    st.caption(
-        "Everyday 1% • Road 4% gas • Table 3% food • Stay 5% room. Base rate 1%."
-    )
-    p.update(
-        cards=st.multiselect(
-            "Cards", list(CARDS), default=list(CARDS), key="cards", disabled=pending
-        ),
-        cap=100 * number("Remaining bonus cap per card ($)", "cap", 200),
-        use_points=st.checkbox(
-            "Consider point redemptions", value=True, key="use_points", disabled=pending
-        ),
-        points=number("Available hotel points", "points", 0, 0, 500000),
-    )
-    st.caption(
-        "Budget includes commitments. Cashback is separate. One vehicle and room shared equally."
-    )
+            ),
+            indoor=st.checkbox("Indoor only", key="indoor", disabled=pending),
+            committed=100 * number("Other costs already paid ($)", "committed", 0),
+        )
+        st.caption(
+            "Budget includes commitments. Cashback is separate. One vehicle and room shared equally."
+        )
+
+    with st.expander("Demo wallet", icon=":material/wallet:"):
+        st.caption(
+            "Everyday 1% • Road 4% gas • Table 3% food • Stay 5% room. Base rate 1%."
+        )
+        p.update(
+            cards=st.multiselect(
+                "Cards", list(CARDS), default=list(CARDS), key="cards", disabled=pending
+            ),
+            cap=100 * number("Remaining bonus cap per card ($)", "cap", 200),
+            use_points=st.checkbox(
+                "Consider point redemptions",
+                value=True,
+                key="use_points",
+                disabled=pending,
+            ),
+            points=number("Available hotel points", "points", 0, 0, 500000),
+        )
+    with st.expander("Price simulation", icon=":material/trending_up:"):
+        p["change"] = st.selectbox(
+            "Simulated hotel price shift ($)",
+            [0, 60, -30],
+            key="change",
+            disabled=pending,
+        )
+
+    with summary:
+        st.subheader("Your trip")
+        day = date.fromisoformat(p["date"])
+        length = {"Either": "Flexible", "Day": "Day trip", "Overnight": "Overnight"}[
+            p["duration"]
+        ]
+        party = "1 traveler" if p["people"] == 1 else f"{p['people']} travelers"
+        st.markdown(f"**{day:%a, %b %d, %Y}**  \n{party} · {length}")
+        st.metric("Budget per person", f"${p['budget']//100:,}")
+        points = f"{p['points']:,} hotel points" if p["use_points"] else "Cash only"
+        st.caption(
+            f"{p['drive']} min max each way" + (" · Indoor only" if p["indoor"] else "")
+        )
+        st.caption(points)
+        if p["change"]:
+            st.caption(f"Hotel simulation active · {p['change']:+d} USD")
+        st.caption(
+            "Revise in chat to replace this draft."
+            if pending
+            else "Update in chat or edit below."
+        )
 
 
 def show(plan):
@@ -92,9 +124,7 @@ def show(plan):
             f"Group trip expenses {plan['group_cost']} before personal commitments · Your limit {plan['budget']}"
         )
     travelers = "1 traveler" if plan["people"] == 1 else f"{plan['people']} travelers"
-    st.caption(
-        f"{plan['date']} · {travelers} · {plan['minutes']} min each way"
-    )
+    st.caption(f"{plan['date']} · {travelers} · {plan['minutes']} min each way")
     st.write(plan["route"])
     st.caption("Your price change vs base · " + plan["price_change"])
     st.text("\n".join(plan["breakdown"]))

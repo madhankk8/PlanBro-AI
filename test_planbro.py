@@ -187,6 +187,14 @@ def test_chat_replans_without_sidebar(monkeypatch, tmp_path):
     a.chat_input[0].set_value("I have 15,000 hotel points and $200").run()
     assert a.number_input(key="points").value == 15000
     assert a.number_input(key="budget").value == 200
+    assert a.sidebar.metric[0].value == "$200"
+    assert any("1 traveler · Overnight" in m.value for m in a.sidebar.markdown)
+    assert any("15,000 hotel points" in c.value for c in a.sidebar.caption)
+    assert [x.label for x in a.sidebar.expander] == [
+        "Edit trip",
+        "Demo wallet",
+        "Price simulation",
+    ]
     evidence = llm.planner.invoke.call_args.args[0][0].content
     assert "$146.00" in evidence and "$183.00" in evidence
     next(b for b in a.button if "Approve" in b.label).click().run()
