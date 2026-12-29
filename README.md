@@ -36,3 +36,7 @@ For chat, create a private copy of .env.example named .env. Set OPENROUTER_MODEL
 The headline amount is the traveler's share including personal commitments. Group expenses exclude those commitments and use unsplit prices. Shared amounts round up to the cent, so multiplying the rounded share may differ slightly from group expenses. Approval saves only the displayed snapshot. A cost comparison alone cannot be saved. Ask for an itinerary to open review.
 
 Open **Activity · latest turn** to see setting changes and why each price passed or failed. Only a matching forecast for the current destination and departure date appears on the proposal. Weather for the return day remains unknown.
+
+### If planning gets stuck
+
+Open Activity to see why prices were excluded and whether the agent used a fallback. Planning considers only trips that pass the current hard limits. A fallback compares cash outlay, including eligible sample awards when enabled. Review the points cost and preferences before saving. If no trip fits, change a constraint in chat. To preserve points, say “Do not use my points.” The sidebar carries over between chats, including settings from older versions.

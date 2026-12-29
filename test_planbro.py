@@ -113,7 +113,10 @@ def test_invalid_key(tmp_path):
         tmp_path / "db",
     )
     s = g.invoke(turn({}, "Help", P), CFG)
-    assert not g.get_state(CFG).interrupts and "failed" in s["events"][-1]
+    assert "present failed" in str(s["events"])
+    draft = g.get_state(CFG).interrupts[0].value
+    assert draft["plan"]["code"] in {"ATL01", "ATL10", "HEL01", "CHA01", "BLU01"}
+    assert "fallback" in draft["reason"] and not (tmp_path / "db").exists()
 
 
 def test_app(monkeypatch, tmp_path):
@@ -142,13 +145,12 @@ def test_delay():
         quote("CHA01", P | dict(change=60))
 
 
-def test_loop_limit(tmp_path):
+def test_repeat_guard(tmp_path):
     g = build(fake(*[call("wallet") for _ in range(12)]), tmp_path / "db")
     s = g.invoke(turn({}, "Help", P), CFG)
-    assert (
-        "paused" in s["messages"][-1].text
-        and s["events"].count("wallet · completed") == 9
-    )
+    assert s["events"].count("wallet · completed") == 1
+    assert "Repeated tool request" in s["events"][-1]
+    assert g.get_state(CFG).interrupts and not (tmp_path / "db").exists()
 
 
 def test_chat_replans_without_sidebar(monkeypatch, tmp_path):
@@ -160,7 +162,6 @@ def test_chat_replans_without_sidebar(monkeypatch, tmp_path):
     llm = fake(
         call("calculate", code="CHA01"),
         call("present", key="CHA01-cash", reason="Shared room"),
-        AIMessage("Over budget on your own. Can you use hotel points?"),
         call("calculate", code="BLU01", redeem=True),
         call("present", key="BLU01-award", reason="This fits with your points."),
         patches=[
@@ -181,7 +182,8 @@ def test_chat_replans_without_sidebar(monkeypatch, tmp_path):
     assert not (tmp_path / "plans.sqlite").exists()
     assert a.number_input(key="people").value == 1
     assert a.selectbox(key="duration").value == "Overnight"
-    assert "Over budget by $104.00" in llm.planner.invoke.call_args.args[0][0].content
+    assert llm.planner.invoke.call_count == 2
+    assert any(r"Over budget by \$104.00" in m.value for m in a.markdown)
     a.chat_input[0].set_value("I have 15,000 hotel points and $200").run()
     assert a.number_input(key="points").value == 15000
     assert a.number_input(key="budget").value == 200
@@ -296,9 +298,6 @@ def test_screenshot_replay(tmp_path, monkeypatch):
         call("weather", code="CHA01"),
         call("calculate", code="CHA01"),
         AIMessage("**Total Cost** $232 for both, $116 per person. Sunday rain."),
-        call("calculate", code="CHA01"),
-        AIMessage("The $232 solo trip exceeds your $250 limit."),
-        call("finish", topic="options"),
         call("calculate", code="CHA01", redeem=True),
         call("present", key="CHA01-award", reason="Wrong $232 on Sunday"),
         patches=[
@@ -336,7 +335,9 @@ def test_screenshot_replay(tmp_path, monkeypatch):
             "$354.00" in s["messages"][-1].text and "$104.00" in s["messages"][-1].text
         )
         assert "$232" not in s["messages"][-1].text
-        assert "$232" not in str(llm.planner.invoke.call_args)
+        assert (
+            llm.planner.invoke.call_count == 3
+        )  # no additional call for impossible trip
     g.invoke(turn(s, "Use my 15,000 hotel points", s["profile"]), CFG)
     revised = g.get_state(CFG).interrupts[0].value
     assert revised["plan"]["total"] == "$183.00" and not revised["forecast"]
@@ -361,7 +362,7 @@ def test_stale_approval_blocked(tmp_path):
     s = g.invoke(Command(resume=False), CFG)
     s = g.invoke(turn(s, "Solo", s["profile"]), CFG)
     assert not path.exists() and not g.get_state(CFG).interrupts
-    assert "failed" in str(s["events"]) and "people: 2 → 1" in str(s["events"])
+    assert "No match" in str(s["events"]) and "people: 2 → 1" in str(s["events"])
 
 
 def test_forecast_checks_calendar(monkeypatch):
@@ -384,3 +385,141 @@ def test_specific_feedback(tmp_path):
 def test_group_total_excludes_personal_costs():
     q = quote("CHA01", P | dict(people=3, committed=1000))
     assert q["group_cost"] == "$574.00" and q["total"] == "$201.34"
+
+
+def test_live_failure_replay(monkeypatch, tmp_path):
+    import settings
+
+    monkeypatch.setattr(settings, "today", lambda: date(2026, 12, 29))
+    weather = MagicMock(
+        return_value="Saturday, 2027-01-02 · maximum rain probability 41%"
+    )
+    monkeypatch.setattr("agent.forecast", weather)
+    llm = fake(
+        call("finish", topic="settings"),
+        call("weather", code="CHA01"),
+        call("present", key="CHA01-cash"),
+        patches=[
+            dict(task="information", people=1, date="2026-12-31", use_points=False),
+            dict(
+                task="information",
+                people=1,
+                use_points=False,
+                points=0,
+                budget=1,
+                date="2026-12-31",
+            ),
+        ],
+    )
+    path = tmp_path / "test.db"
+    g = build(llm, path)
+    p = P | dict(use_points=True, date="2026-12-31", points=15000)
+    g.invoke(
+        turn(
+            {},
+            "Hey Bro, plan an overnight getaway this weekend for me and my friend. My budget is $250 per person. Check the weather and maximize my credit card rewards.",
+            p,
+        ),
+        CFG,
+    )
+    snap = g.get_state(CFG)
+    assert snap.interrupts[0].value["plan"]["date"] == "2027-01-02"
+    assert "fallback" in snap.interrupts[0].value["reason"]
+    assert set(snap.values["available"]) == {"CHA01-cash", "BLU01-cash"}
+    assert snap.values["profile"] == p | dict(date="2027-01-02", duration="Overnight")
+    prior = g.invoke(Command(resume=False), CFG)
+    weather.assert_called_once()
+    g.invoke(
+        turn(
+            prior,
+            "Yes, those are my preferences. Now please investigate the available destinations, check the weather, calculate the expenses and recommend the best overnight itinerary.",
+            prior["profile"],
+        ),
+        CFG,
+    )
+    snap = g.get_state(CFG)
+    assert snap.values["profile"] == prior["profile"]
+    assert snap.interrupts[0].value["plan"]["total"] == "$232.00"
+    assert "HEL01" not in llm.planner.invoke.call_args.args[0][0].content
+    assert weather.call_count == 2
+    g.invoke(Command(resume=True), CFG)
+    assert weather.call_count == 2 and len(archive(path)) == 1
+
+
+def test_impossible_short_circuit(monkeypatch, tmp_path):
+    weather = MagicMock()
+    monkeypatch.setattr("agent.forecast", weather)
+    llm = fake(patches=[dict(people=1)])
+    result = build(llm, tmp_path / "db").invoke(
+        turn({}, "I'm going solo. Check weather", P | dict(duration="Overnight")), CFG
+    )
+    llm.planner.invoke.assert_not_called()
+    weather.assert_not_called()
+    assert (
+        "$104.00" in result["messages"][-1].text
+        and "$95.00" in result["messages"][-1].text
+    )
+    assert "skipped" in result["events"][-1]
+
+
+def test_rejected_weather_never_fetched(monkeypatch, tmp_path):
+    weather = MagicMock(return_value="Forecast unavailable")
+    monkeypatch.setattr("agent.forecast", weather)
+    llm = fake(call("weather", code="HEL01"), call("present", key="CHA01-cash"))
+    g = build(llm, tmp_path / "db")
+    g.invoke(turn({}, "Plan an overnight getaway with weather", P), CFG)
+    weather.assert_called_once_with("CHA01", P["date"])
+    assert "unavailable" in g.get_state(CFG).interrupts[0].value["forecast"]
+
+
+def test_information_request(tmp_path):
+    llm = fake(
+        call("finish", topic="settings"), patches=[dict(task="information", people=1)]
+    )
+    result = build(llm, tmp_path / "db").invoke(
+        turn({}, "Show my current settings", P), CFG
+    )
+    assert result["profile"] == P and result["decision"] == "Answered"
+
+
+def test_provider_diagnostic(tmp_path):
+    llm = fake(TimeoutError("private detail"))
+    g = build(llm, tmp_path / "db")
+    g.invoke(turn({}, "Plan an overnight trip", P), CFG)
+    snap = g.get_state(CFG)
+    assert "timed out" in snap.values["events"][-1]
+    assert "private detail" not in str(snap.values)
+    assert snap.interrupts and not (tmp_path / "db").exists()
+
+
+def test_limit_still_returns_review(monkeypatch, tmp_path):
+    weather = MagicMock(return_value="Weather available")
+    monkeypatch.setattr("agent.forecast", weather)
+    llm = fake(
+        call("search"),
+        call("wallet"),
+        *[
+            call("calculate", code=c)
+            for c in ["ATL01", "ATL10", "CHA01", "BLU01", "HEL01"]
+        ],
+        call("weather", code="CHA01"),
+        call("weather", code="BLU01")
+    )
+    path = tmp_path / "db"
+    g = build(llm, path)
+    g.invoke(turn({}, "Plan a trip", P), CFG)
+    draft = g.get_state(CFG).interrupts[0].value
+    assert "nine-decision limit" in draft["reason"]
+    assert llm.planner.invoke.call_count == 9
+    assert not path.exists()
+
+
+def test_point_balance_does_not_imply_consent():
+    from settings import apply
+
+    p = P | dict(use_points=False)
+    balance = apply(p, dict(points=15000, use_points=True), "I have 15,000 points")
+    assert balance["points"] == 15000 and not balance["use_points"]
+    enabled = apply(balance, {}, "I have 15,000 hotel points. Can you use them?")
+    assert enabled["use_points"]
+    assert not apply(enabled, {}, "Do not use my points.")["use_points"]

@@ -33,6 +33,10 @@ class TripChanges(BaseModel):
     cards: list[Literal["Everyday", "Road", "Table", "Stay"]] | None = None
     change: Literal[-30, 0, 60] | None = None
     clarify: bool = False
+    task: Literal["plan", "information"] = Field(
+        "plan",
+        description="Plan or revise an itinerary, or answer a standalone question",
+    )
 
 
 def display(profile):
@@ -65,7 +69,83 @@ def explicit_party(text):
     return None
 
 
+# The model proposes changes. Require independent evidence in the latest turn
+# before a proposal may overwrite a previously confirmed setting.
+CUES = {
+    "people": r"\b(?:solo|alone|myself|travell?ers?|people|party|group|us|friends?|family|wife|husband|partner|kids?|children|guests?|joined|cancelled|canceled|backed out|for (?:one|two|three|four|[1-4]))\b",
+    "duration": r"\b(?:overnight|day trip|same day|stay the night|either|trip length|one night|no hotel)\b",
+    "drive": r"\b(?:drive|driving|minutes?|mins?|hours?|hrs?)\b",
+    "budget": r"\$|\b(?:usd|dollars?|bucks|budget|spend|afford)\b",
+    "date": r"\b(?:today|tomorrow|weekend|week|date|depart\w*|(?:mon|tues|wednes|thurs|fri|satur|sun)day|jan\w*|feb\w*|mar\w*|apr\w*|may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\b|\d[-/]\d",
+    "indoor": r"\b(?:indoors?|outdoors?|inside|outside)\b",
+    "points": r"\b(?:points?|pts)\b",
+    "use_points": r"\b(?:points?|pts|redeem\w*|redemptions?|cash only|cash instead)\b",
+    "committed": r"\b(?:spent|paid|committed|non.?refundable)\b",
+    "cap": r"\b(?:cap|bonus limit)\b",
+    "change": r"\b(?:shift|price change|increase|drop|rose|fell)\b",
+    "cards": r"\b(?:everyday|road|table|stay|remove all cards|no cards)\b",
+}
+
+
+def grounded(profile, raw, text):
+    if not text:
+        return raw
+    for field, pattern in CUES.items():
+        if not re.search(pattern, text, re.I):
+            raw.pop(field, None)
+    if "cards" in raw and not re.search(
+        r"\b(?:cards?|wallet|everyday|table)\b", text, re.I
+    ):
+        raw.pop("cards")
+    if "budget" in raw and not re.search(
+        r"\d|hundred|thousand|double|half", text, re.I
+    ):
+        raw.pop("budget")
+    if "points" in raw and not re.search(r"\d|thousand|zero|no points", text, re.I):
+        raw.pop("points")
+    if "use_points" in raw and not re.search(
+        r"\b(?:use|using|avoid|keep|save|preserve|exclude|include|redeem\w*|redemptions?|cash only|cash instead|spend|don't|no points)\b",
+        text,
+        re.I,
+    ):
+        raw.pop("use_points")
+    # A balance and permission to redeem are separate facts.
+    if re.search(r"\b(?:points?|pts)\b", text, re.I):
+        if re.search(
+            r"\b(?:do not|don't|don’t|never|avoid) (?:use|using|spend|spending|redeem|redeeming) (?:my |the |any |hotel )*points\b",
+            text,
+            re.I,
+        ):
+            raw["use_points"] = False
+        elif re.search(
+            r"\b(?:can you|please|let's|let’s) (?:use|redeem) (?:them|(?:my |the |hotel )*points)\b",
+            text,
+            re.I,
+        ):
+            raw["use_points"] = True
+    if re.search(r"\bthis weekend\b", text, re.I) and not re.search(
+        r"\b(?:friday|saturday|sunday)\b|\d[-/]\d", text, re.I
+    ):
+        raw["date"] = "weekend"
+    if re.search(r"\b(?:me and my friend|my friend and (?:i|me))\b", text, re.I):
+        raw["people"] = 2
+    if (
+        profile["people"] == 2
+        and re.search(
+            r"\bmy friend (?:just )?(?:cancelled|canceled|backed out)\b", text, re.I
+        )
+        and not re.search(r"\b(?:if|unless|replacement|instead)\b", text, re.I)
+    ):
+        raw["people"] = 1
+    if re.search(
+        r"\b(?:an overnight (?:getaway|trip|stay)|stay overnight)\b", text, re.I
+    ) and not re.search(r"\b(?:not|avoid|no|without|instead|or|don't)\b", text, re.I):
+        raw["duration"] = "Overnight"
+    return raw
+
+
 def apply(profile, changes, text=""):
+
     raw = {k: v for k, v in changes.items() if v is not None}
     party = explicit_party(text)
     if party is not None:
@@ -109,10 +189,20 @@ def apply(profile, changes, text=""):
         raise SettingError(
             hints.get(field, "Could you rephrase the last change?")
         ) from None
+    patch.pop("task")
     if patch.pop("clarify"):
         raise SettingError(
             "Which trip detail should I change? I've kept the previous settings."
         )
+    if "date" in patch and not re.search(r"\bthis weekend\b", text, re.I):
+        try:
+            if patch["date"].lower() not in ("weekend", "this weekend"):
+                date.fromisoformat(patch["date"])
+        except ValueError:
+            raise SettingError(
+                "Please use YYYY-MM-DD for the departure date."
+            ) from None
+    patch = grounded(profile, patch, text)
     if "date" in patch:
         now = today()
         try:
@@ -133,16 +223,21 @@ def apply(profile, changes, text=""):
     return profile | {k: v * 100 if k in MONEY else v for k, v in patch.items()}
 
 
-def availability(p):
+def evaluate(p):
     """Check every cash and points combination against the same limits as approval."""
-    results = {}
+    results, plans = {}, {}
     for code in TRIPS:
         for redeem in (False, True):
             if redeem and not TRIPS[code][6]:
                 continue
             key = code + ("-award" if redeem else "-cash")
             try:
-                results[key] = quote(code, p, redeem)["total"]
+                plans[key] = quote(code, p, redeem)
+                results[key] = plans[key]["total"]
             except ValueError as error:
                 results[key] = str(error)
-    return results
+    return results, plans
+
+
+def availability(p):
+    return evaluate(p)[0]

@@ -26,3 +26,9 @@ Use synthetic inputs only. Time each from request to a saved correct plan, or ap
 ## Regression replay
 
 The offline suite injects incorrect model prose based on observed failures. It checks that a shared Chattanooga trip displays $232 per person and $464 in group expenses, with the correct forecast date. Changing to solo removes old quotes and yields $354, which exceeds the $250 limit by $104. With 15,000 points the solo award costs $183. No record is written until approval. This tests handling of model outputs, not live language interpretation.
+
+## Planning-loop regression
+
+Freeze Atlanta time at December 29, 2026. Ask for an overnight getaway this weekend with a friend, then confirm the settings and ask for a recommendation. Inject a wrong Thursday, an unsolicited solo edit, unwanted points exclusion and a premature finish. Check that the proposed trip uses Saturday, January 2, two travelers and the existing wallet. Verify that approval does not repeat the forecast request.
+
+Additional offline checks cover an empty shortlist with zero planning and weather calls, blocked weather requests for day trips, repeated tools, a model timeout, an invalid key and a full nine-decision trace. Verify fallback labels and that no fallback saves without approval.
