@@ -126,6 +126,7 @@ def test_app(monkeypatch, tmp_path):
     llm = fake(
         call("calculate", code="ATL01"),
         call("present", key="ATL01-cash", reason="Close"),
+        patches=[dict(people=2, budget=250, date="weekend")],
     )
     monkeypatch.setattr("agent.model", lambda: llm)
     from pathlib import Path
@@ -134,7 +135,7 @@ def test_app(monkeypatch, tmp_path):
         str(Path(__file__).with_name("app.py")), default_timeout=15
     ).run()
     next(c for c in a.checkbox if "OpenRouter" in c.label).check().run()
-    a.chat_input[0].set_value("Surprise me").run()
+    a.chat_input[0].set_value("Surprise me this weekend for two, $250 each").run()
     next(b for b in a.button if "Approve" in b.label).click().run()
     assert not a.exception and archive("plans.sqlite")[0]["plan"]["city"] == "Atlanta"
 
@@ -175,31 +176,31 @@ def test_chat_replans_without_sidebar(monkeypatch, tmp_path):
         str(Path(__file__).with_name("app.py")), default_timeout=15
     ).run()
     a.checkbox(key="consent").check().run()
-    a.chat_input[0].set_value("Overnight with my friend this weekend").run()
-    assert a.selectbox(key="duration").value == "Overnight"
-    assert a.date_input(key="date").value.weekday() == 5
+    assert not a.sidebar.button and not a.sidebar.expander
+    a.chat_input[0].set_value("Overnight this weekend").run()
+    assert any("How many people" in m.value for m in a.markdown)
+    a.chat_input[0].set_value("two").run()
+    assert any("budget per person" in m.value for m in a.markdown)
+    assert not llm.planner.invoke.called
+    a.chat_input[0].set_value("$250").run()
+    assert any("2 travelers · $250 each · Overnight" in c.value for c in a.caption)
     a.chat_input[0].set_value("My friend cancelled. I'll go alone").run()
     assert not (tmp_path / "plans.sqlite").exists()
-    assert a.number_input(key="people").value == 1
-    assert a.selectbox(key="duration").value == "Overnight"
+    assert any("1 traveler · $250 each · Overnight" in c.value for c in a.caption)
     assert llm.planner.invoke.call_count == 2
     assert any(r"Over budget by \$104.00" in m.value for m in a.markdown)
     a.chat_input[0].set_value("I have 15,000 hotel points and $200").run()
-    assert a.number_input(key="points").value == 15000
-    assert a.number_input(key="budget").value == 200
-    assert a.sidebar.metric[0].value == "$200"
-    assert any("1 traveler · Overnight" in m.value for m in a.sidebar.markdown)
-    assert any("15,000 hotel points" in c.value for c in a.sidebar.caption)
-    assert [x.label for x in a.sidebar.expander] == [
-        "Edit trip",
-        "Demo wallet",
-        "Price simulation",
-    ]
+    assert any("1 traveler · $200 each · Overnight" in c.value for c in a.caption)
+    assert any("15,000 hotel points" in c.value for c in a.text)
     evidence = llm.planner.invoke.call_args.args[0][0].content
     assert "$146.00" in evidence and "$183.00" in evidence
     next(b for b in a.button if "Approve" in b.label).click().run()
     (record,) = archive("plans.sqlite")
     assert record["profile"]["budget"] == 20000 and record["plan"]["total"] == "$146.00"
+    next(b for b in a.button if b.label == "New chat").click().run()
+    assert not any("$200 each" in c.value for c in a.caption)
+    next(b for b in a.button if "these settings" in b.label).click().run()
+    assert any("1 traveler · $200 each · Overnight" in c.value for c in a.caption)
     assert not a.exception
 
 
@@ -531,3 +532,52 @@ def test_point_balance_does_not_imply_consent():
     enabled = apply(balance, {}, "I have 15,000 hotel points. Can you use them?")
     assert enabled["use_points"]
     assert not apply(enabled, {}, "Do not use my points.")["use_points"]
+
+
+def test_guided_setup_keeps_preferences_and_retries(tmp_path):
+    llm = fake(
+        patches=[
+            dict(
+                drive=90,
+                indoor=True,
+                cards=["Road"],
+                cap=75,
+                committed=20,
+                change=60,
+                use_points=False,
+            )
+        ]
+    )
+    g = build(llm, tmp_path / "db")
+    s = g.invoke(
+        turn(
+            {},
+            "Surprise me. Check weather, indoor only, 90 min drive. Road card only, $75 cap, $20 paid, hotel price shift +60, cash only",
+            P,
+            known=[],
+        ),
+        CFG,
+    )
+    assert s["asking"] == "date"
+    for answer, field in [
+        ("this weekend", "people"),
+        ("5", "people"),
+        ("1", "budget"),
+        ("50", ""),
+    ]:
+        s = g.invoke(turn(s, answer, s["profile"]), CFG)
+        assert s["asking"] == field and s["need_weather"]
+    assert s["profile"] == P | dict(
+        date=s["profile"]["date"],
+        drive=90,
+        indoor=True,
+        cards=["Road"],
+        cap=7500,
+        committed=2000,
+        change=60,
+        use_points=False,
+        people=1,
+        budget=5000,
+    )
+    assert date.fromisoformat(s["profile"]["date"]).weekday() == 5
+    assert not llm.planner.invoke.called

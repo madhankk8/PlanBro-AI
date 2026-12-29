@@ -144,7 +144,7 @@ def grounded(profile, raw, text):
     return raw
 
 
-def apply(profile, changes, text=""):
+def apply(profile, changes, text="", *, confirmed=None):
 
     raw = {k: v for k, v in changes.items() if v is not None}
     party = explicit_party(text)
@@ -220,6 +220,8 @@ def apply(profile, changes, text=""):
         patch["date"] = day.isoformat()
     if "cards" in patch:
         patch["cards"] = list(dict.fromkeys(patch["cards"]))
+    if confirmed is not None:
+        confirmed.update(patch)
     return profile | {k: v * 100 if k in MONEY else v for k, v in patch.items()}
 
 

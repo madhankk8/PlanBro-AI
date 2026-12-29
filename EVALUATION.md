@@ -4,7 +4,7 @@ Run python -m pytest -q offline. test_planbro.py exercises Python calculations, 
 
 ## Suggested recording
 
-Show Cost & rewards with two travelers and $250 each. Select CHA01. With authorized model access, ask “Plan an indoor Chattanooga overnight. Check the weather and show me the costs.” Inspect Activity, then decline. Leave the sidebar untouched and say “My friend backed out. Keep my budget and the overnight stay.” Then say “Use my 15,000 hotel points.” Verify the sidebar and the $183 Chattanooga or $146 Blue Ridge quote. Review the alternative, approve it and download the snapshot. Explain why the budget is checked before rewards. Show the difference between a $60 gas purchase on Everyday and Road.
+Show Cost & rewards with two travelers and $250 each. Select CHA01. With authorized model access, ask “Plan a Chattanooga overnight this weekend for two at $250 each. Check the weather and show me the costs.” Inspect Activity, then decline. Say “My friend backed out. Keep my budget and the overnight stay.” Then say “Use my 15,000 hotel points.” Verify the chat summary and the $183 Chattanooga or $146 Blue Ridge quote. Review the alternative, approve it and download the snapshot. Explain why the budget is checked before rewards. Show the difference between a $60 gas purchase on Everyday and Road.
 
 ## Ten live scenarios to score
 
