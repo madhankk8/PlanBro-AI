@@ -7,7 +7,8 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from planner import TRIPS, quote
+from planner import inventory, quote
+from locations import ATLANTA, resolve, normalize, zone, stated_origin
 
 MONEY = {"budget", "committed", "cap"}
 
@@ -16,10 +17,18 @@ def today():
     return datetime.now(ZoneInfo("America/New_York")).date()
 
 
+def local_today(origin):
+    return today() if origin == ATLANTA else datetime.now(ZoneInfo(zone(origin))).date()
+
+
 class TripChanges(BaseModel):
     """Only fields changed by the latest user message. Omit unchanged values."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
+    origin: str | None = Field(
+        None,
+        description="Starting city and two-letter state, or ZIP. Never the destination.",
+    )
     people: int | None = Field(None, ge=1, le=4)
     budget: int | None = Field(None, ge=0, le=10000, description="Whole USD per person")
     committed: int | None = Field(None, ge=0, le=10000)
@@ -144,7 +153,7 @@ def grounded(profile, raw, text):
     return raw
 
 
-def apply(profile, changes, text="", *, confirmed=None):
+def apply(profile, changes, text="", *, confirmed=None, asking=""):
 
     raw = {k: v for k, v in changes.items() if v is not None}
     party = explicit_party(text)
@@ -203,8 +212,32 @@ def apply(profile, changes, text="", *, confirmed=None):
                 "Please use YYYY-MM-DD for the departure date."
             ) from None
     patch = grounded(profile, patch, text)
+    literal = stated_origin(text)
+    if literal:
+        patch["origin"] = literal
+    elif "origin" in patch:
+        source = normalize(text)
+        key = normalize(patch["origin"])
+        # Don't let an invented origin or a destination overwrite the starting point.
+        if text and (
+            f" {key} " not in f" {source} "
+            or (
+                asking != "origin"
+                and not re.search(
+                    r"\b(?:from|based in|live in|located in|starting in|leaving|i am in|i.m in|origin)\b",
+                    text,
+                    re.I,
+                )
+            )
+        ):
+            patch.pop("origin")
+        else:
+            try:
+                patch["origin"] = resolve(patch["origin"])
+            except ValueError as exc:
+                raise SettingError(str(exc)) from None
     if "date" in patch:
-        now = today()
+        now = local_today(patch.get("origin", profile.get("origin", ATLANTA)))
         try:
             day = (
                 now + timedelta(days=(5 - now.weekday()) % 7)
@@ -228,9 +261,10 @@ def apply(profile, changes, text="", *, confirmed=None):
 def evaluate(p):
     """Check every cash and points combination against the same limits as approval."""
     results, plans = {}, {}
-    for code in TRIPS:
+    trips = inventory(p)
+    for code in trips:
         for redeem in (False, True):
-            if redeem and not TRIPS[code][6]:
+            if redeem and not trips[code][6]:
                 continue
             key = code + ("-award" if redeem else "-cash")
             try:

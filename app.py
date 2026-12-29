@@ -10,7 +10,8 @@ from langgraph.types import Command
 
 from settings import today
 from agent import build, model, turn
-from planner import CARDS, TRIPS, quote, audit, archive
+from locations import resolve, ATLANTA
+from planner import CARDS, inventory, quote, audit, archive
 
 load_dotenv()
 st.set_page_config(page_title="PlanBro AI", page_icon="🧭")
@@ -27,9 +28,7 @@ def restart(profile=None):
 
 if reset.button("New chat"):
     restart()
-st.caption(
-    "ATLANTA   /   USD   •   Sample trips, prices and reward rules. No bookings."
-)
+st.caption("USA   /   USD   •   Sample trips, prices and reward rules. No bookings.")
 ready = all(os.getenv(key) for key in ("OPENROUTER_MODEL", "OPENROUTER_API_KEY"))
 if ready and "graph" not in ss:
     ss.graph = build(model())
@@ -40,6 +39,7 @@ pending = bool(ready and snap.interrupts)
 saved = archive("plans.sqlite") if os.path.exists("plans.sqlite") else []
 
 defaults = dict(
+    origin=ATLANTA,
     date=str(today() + timedelta(days=2)),
     budget=25000,
     people=2,
@@ -58,7 +58,7 @@ known = state.get("known", list(profile) if ss.get("restored") else [])
 
 
 def preferences(p):
-    fields = []
+    fields = [f"From {p['origin']}"] if "origin" in known else []
     if "date" in known:
         fields.append(p["date"])
     if "people" in known:
@@ -99,6 +99,11 @@ def show(plan):
         )
     travelers = "1 traveler" if plan["people"] == 1 else f"{plan['people']} travelers"
     st.caption(f"{plan['date']} · {travelers} · {plan['minutes']} min each way")
+    st.caption(
+        "From "
+        + plan.get("origin", ATLANTA)
+        + " · Estimated drive only. Verify the route before traveling."
+    )
     st.write(plan["route"])
     st.caption("Your price change vs base · " + plan["price_change"])
     st.text("\n".join(plan["breakdown"]))
@@ -160,11 +165,14 @@ with lab:
             key="change",
         )
 
-    code = st.selectbox(
-        "Sample trip", list(TRIPS), format_func=lambda k: k + " · " + TRIPS[k][0]
-    )
-    redeem = st.checkbox("Use 15,000 hotel points + $15 (solo overnight)")
+    start = st.text_input("Calculator starting city, state or ZIP", profile["origin"])
     try:
+        p["origin"] = resolve(start)
+        trips = inventory(p)
+        code = st.selectbox(
+            "Sample trip", list(trips), format_func=lambda k: k + " · " + trips[k][0]
+        )
+        redeem = st.checkbox("Use 15,000 hotel points + $15 (solo overnight)")
         show(quote(code, p, redeem))
     except ValueError as e:
         st.warning(str(e))
@@ -200,10 +208,10 @@ with chat:
         st.chat_message("assistant").write(
             "I've loaded your saved preferences. What would you like to change?"
             if ss.get("restored")
-            else "Hey, where should we go from Atlanta? Tell me what sounds fun and I’ll ask about the rest."
+            else "Hey, where are you starting from? Share a U.S. city and state or ZIP. Tell me what sounds fun and I’ll ask about the rest."
         )
         st.caption(
-            "Try “Surprise me this weekend” or “Plan an overnight trip for two this weekend under $250 each.”"
+            "Try “Surprise me this weekend” or “Plan an overnight trip from Seattle, WA for two this weekend under $250 each.”"
         )
     preferences(profile)
     if not ready:

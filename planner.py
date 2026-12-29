@@ -1,4 +1,4 @@
-"""Synthetic Atlanta inventory. Money is in USD cents unless labeled otherwise."""
+"""Synthetic US inventory. Money is in USD cents unless labeled otherwise."""
 
 import json
 import sqlite3
@@ -6,6 +6,13 @@ from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 
 import httpx
+from locations import ATLANTA, samples
+
+
+def inventory(profile):
+    origin = profile.get("origin", ATLANTA)
+    return TRIPS if origin == ATLANTA else samples(origin)
+
 
 # City, one-way minutes, coordinates, indoor, shared gas/room, individual ticket/meal
 TRIPS = {
@@ -120,7 +127,9 @@ class OverBudget(ValueError):
 
 
 def quote(code, profile, redeem=False):
-    city, minutes, _, _, indoor, gas, room, ticket, food, route = TRIPS[code]
+    city, minutes, _, _, indoor, gas, room, ticket, food, route = inventory(profile)[
+        code
+    ]
     people = profile["people"]
     if minutes > profile["drive"] or (profile["indoor"] and not indoor):
         raise ValueError("Outside driving or indoor limits")
@@ -161,6 +170,7 @@ def quote(code, profile, redeem=False):
         price_change=usd(delta),
         code=code,
         city=city,
+        origin=profile.get("origin", ATLANTA),
         date=profile["date"],
         minutes=minutes,
         route=route,
@@ -185,8 +195,8 @@ def quote(code, profile, redeem=False):
     )
 
 
-def forecast(code, day):
-    _, _, lat, lon, *_ = TRIPS[code]
+def forecast(code, day, profile=None):
+    city, _, lat, lon, *_ = inventory(profile or {})[code]
     if not 0 <= (date.fromisoformat(day) - date.today()).days < 16:
         return "Outside forecast window. Prefer indoor or check later."
     for _ in range(2):
@@ -198,7 +208,7 @@ def forecast(code, day):
                     latitude=lat,
                     longitude=lon,
                     daily="precipitation_probability_max",
-                    timezone="America/New_York",
+                    timezone="auto",
                     start_date=day,
                     end_date=day,
                 ),

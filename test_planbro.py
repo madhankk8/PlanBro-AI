@@ -126,7 +126,7 @@ def test_app(monkeypatch, tmp_path):
     llm = fake(
         call("calculate", code="ATL01"),
         call("present", key="ATL01-cash", reason="Close"),
-        patches=[dict(people=2, budget=250, date="weekend")],
+        patches=[dict(origin="Atlanta, GA", people=2, budget=250, date="weekend")],
     )
     monkeypatch.setattr("agent.model", lambda: llm)
     from pathlib import Path
@@ -135,7 +135,9 @@ def test_app(monkeypatch, tmp_path):
         str(Path(__file__).with_name("app.py")), default_timeout=15
     ).run()
     next(c for c in a.checkbox if "OpenRouter" in c.label).check().run()
-    a.chat_input[0].set_value("Surprise me this weekend for two, $250 each").run()
+    a.chat_input[0].set_value(
+        "Surprise me from Atlanta, GA this weekend for two, $250 each"
+    ).run()
     next(b for b in a.button if "Approve" in b.label).click().run()
     assert not a.exception and archive("plans.sqlite")[0]["plan"]["city"] == "Atlanta"
 
@@ -166,7 +168,7 @@ def test_chat_replans_without_sidebar(monkeypatch, tmp_path):
         call("calculate", code="BLU01", redeem=True),
         call("present", key="BLU01-award", reason="This fits with your points."),
         patches=[
-            dict(duration="Overnight", date="weekend"),
+            dict(origin="Atlanta, GA", duration="Overnight", date="weekend"),
             dict(people=1),
             dict(points=15000, budget=200),
         ],
@@ -177,7 +179,7 @@ def test_chat_replans_without_sidebar(monkeypatch, tmp_path):
     ).run()
     a.checkbox(key="consent").check().run()
     assert not a.sidebar.button and not a.sidebar.expander
-    a.chat_input[0].set_value("Overnight this weekend").run()
+    a.chat_input[0].set_value("Overnight from Atlanta, GA this weekend").run()
     assert any("How many people" in m.value for m in a.markdown)
     a.chat_input[0].set_value("two").run()
     assert any("budget per person" in m.value for m in a.markdown)
@@ -554,7 +556,7 @@ def test_guided_setup_keeps_preferences_and_retries(tmp_path):
             {},
             "Surprise me. Check weather, indoor only, 90 min drive. Road card only, $75 cap, $20 paid, hotel price shift +60, cash only",
             P,
-            known=[],
+            known=["origin"],
         ),
         CFG,
     )
@@ -581,3 +583,63 @@ def test_guided_setup_keeps_preferences_and_retries(tmp_path):
     )
     assert date.fromisoformat(s["profile"]["date"]).weekday() == 5
     assert not llm.planner.invoke.called
+
+
+def test_us_coverage():
+    from locations import directory, resolve, STATES
+    from planner import inventory
+
+    centers = directory()[2]
+    representatives = {city[-2:]: city for city in centers}
+    assert len(representatives) == 51 and set(representatives) == set(STATES)
+    for city in representatives.values():
+        assert resolve(city) == city
+        trips = inventory({"origin": city})
+        assert any(t[6] for t in trips.values()) and any(
+            not t[6] for t in trips.values()
+        )
+    assert resolve("02108") == "Boston, MA"
+    assert resolve("Austin, Texas") == "Austin, TX"
+    for value in ("Springfield", "00000", "Toronto, ON"):
+        with pytest.raises(ValueError):
+            resolve(value)
+
+
+def test_origin_question_and_change(tmp_path):
+    llm = fake(
+        call("calculate", code="GET01"),
+        call("present", key="GET01-cash"),
+        call("calculate", code="DAY01"),
+        call("present", key="DAY01-cash"),
+        patches=[dict(people=2, date="weekend", budget=250), {}],
+    )
+    g = build(llm, tmp_path / "db")
+    s = g.invoke(
+        turn({}, "Plan a trip this weekend for two, $250 each", P, known=[]), CFG
+    )
+    assert s["asking"] == "origin" and not llm.planner.invoke.called
+    s = g.invoke(turn(s, "98101", s["profile"]), CFG)
+    draft = g.get_state(CFG).interrupts[0].value["plan"]
+    assert draft["origin"] == "Seattle, WA" and draft["city"].endswith(", WA")
+    s = g.invoke(Command(resume=False), CFG)
+    s = g.invoke(turn(s, "Actually start from Boston, MA", s["profile"]), CFG)
+    assert g.get_state(CFG).interrupts[0].value["plan"]["city"] == "Boston, MA"
+    assert s["profile"]["budget"] == 25000
+
+
+def test_us_weather_and_grounding(monkeypatch):
+    from planner import inventory
+    from settings import apply
+
+    p = apply(P, dict(origin="Miami, FL"), "From Seattle, WA to Miami, FL")
+    assert p["origin"] == "Seattle, WA"
+    assert apply(p, dict(origin="Miami, FL"), "Go to Miami, FL") == p
+    get = MagicMock()
+    get.return_value.json.return_value = {
+        "daily": {"time": [P["date"]], "precipitation_probability_max": [31]}
+    }
+    monkeypatch.setattr(httpx, "get", get)
+    assert "31%" in forecast("GET01", P["date"], p)
+    params = get.call_args.kwargs["params"]
+    assert params["timezone"] == "auto"
+    assert (params["latitude"], params["longitude"]) == inventory(p)["GET01"][2:4]

@@ -4,7 +4,7 @@ Run python -m pytest -q offline. test_planbro.py exercises Python calculations, 
 
 ## Suggested recording
 
-Show Cost & rewards with two travelers and $250 each. Select CHA01. With authorized model access, ask “Plan a Chattanooga overnight this weekend for two at $250 each. Check the weather and show me the costs.” Inspect Activity, then decline. Say “My friend backed out. Keep my budget and the overnight stay.” Then say “Use my 15,000 hotel points.” Verify the chat summary and the $183 Chattanooga or $146 Blue Ridge quote. Review the alternative, approve it and download the snapshot. Explain why the budget is checked before rewards. Show the difference between a $60 gas purchase on Everyday and Road.
+Show Cost & rewards with two travelers and $250 each. Select CHA01. With authorized model access, ask “Plan a Chattanooga overnight from Atlanta, GA this weekend for two at $250 each. Check the weather and show me the costs.” Inspect Activity, then decline. Say “My friend backed out. Keep my budget and the overnight stay.” Then say “Use my 15,000 hotel points.” Verify the chat summary and the $183 Chattanooga or $146 Blue Ridge quote. Review the alternative, approve it and download the snapshot. Explain why the budget is checked before rewards. Show the difference between a $60 gas purchase on Everyday and Road.
 
 ## Ten live scenarios to score
 
@@ -32,3 +32,7 @@ The offline suite injects incorrect model prose based on observed failures. It c
 Freeze Atlanta time at December 29, 2026. Ask for an overnight getaway this weekend with a friend, then confirm the settings and ask for a recommendation. Inject a wrong Thursday, an unsolicited solo edit, unwanted points exclusion and a premature finish. Check that the proposed trip uses Saturday, January 2, two travelers and the existing wallet. Verify that approval does not repeat the forecast request.
 
 Additional offline checks cover an empty shortlist with zero planning and weather calls, blocked weather requests for day trips, repeated tools, a model timeout, an invalid key and a full nine-decision trace. Verify fallback labels and that no fallback saves without approval.
+
+## Starting location checks
+
+Start from ZIP 98101 and check that the trip starts in Seattle. Change to Boston, MA and verify the proposed city and forecast change while the budget stays fixed. Try Springfield without a state in a new chat and verify the agent asks for clarification.
