@@ -4,6 +4,8 @@ Plan a U.S. weekend trip in chat, split expenses and compare cash with hotel poi
 
 [Setup](#run-locally) · [Try the demo](#try-the-demo) · [Architecture](#architecture) · [Code review](#review-the-code) · [Week 3 guide](WEEK3.md)
 
+**Week 3 submission** · [PDF guide](docs/PlanBro-Week3-Guide.pdf) · [Editable Word guide](docs/PlanBro-Week3-Guide.docx)
+
 **Local, single-user demo.** Prices, reward rules, travel times and hotel awards are estimates from sample data. Open-Meteo can supply a live departure-day rain forecast. PlanBro has no booking, payment or points-transfer tools.
 
 ## Run locally
@@ -11,7 +13,7 @@ Plan a U.S. weekend trip in chat, split expenses and compare cash with hotel poi
 Install [Python 3.12](https://www.python.org/downloads/) and [Git](https://git-scm.com/downloads). Run these commands in a terminal.
 
 ```sh
-git clone https://github.com/madhankk8/PlanBro-AI.git
+git clone --branch main https://github.com/madhankk8/PlanBro-AI.git
 cd PlanBro-AI
 ```
 
