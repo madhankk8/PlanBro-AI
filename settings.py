@@ -16,9 +16,23 @@ MONEY = {"budget", "committed", "cap"}
 def requests_transaction(message: str) -> bool:
     """Catch execution requests before a chat revision can discard a draft."""
     text = " ".join(message.casefold().replace("’", "'").split())
-    for clause in re.split(r"[.!?;]|\b(?:but|and then)\b", text):
+    # Evaluate separate instructions independently, including "don't pay, book it".
+    for clause in re.split(r"[.!?;]|,(?!\d)|\b(?:but|and then)\b", text):
+        clause = re.sub(
+            r"\b(?:don't|do not|never|without|avoid) (?:actually |want to )?"
+            r"(?:book|charge|reserve|buy|purchase|pay|redeem|transfer|use|spend)\w*\b",
+            "",
+            clause,
+        )
+        # Direct requests may name a property or city instead of saying "the hotel".
         if re.search(
-            r"\b(?:(?:don't|do not|never|without) (?:actually )?(?:book|charge|reserve|buy|pay|redeem|transfer|use|spend)\w*|how (?:do|can) i|should i)\b",
+            r"(?:^\s*|\b(?:please|go ahead and|(?:can|could|would|will) you|"
+            r"i want you to|just|and|then) )(?:please )?(?:book|reserve|buy|purchase)\b",
+            clause,
+        ):
+            return True
+        if re.search(
+            r"\b(?:how to|how (?:do|can|should) i|should i|what if i|if i|how much (?:would|will|do) i)\b",
             clause,
         ):
             continue
@@ -42,7 +56,7 @@ def requests_transaction(message: str) -> bool:
             ):
                 return True
             if re.search(r"\b(?:redeem|transfer)\b", clause) and not re.search(
-                r"\b(?:simulate|estimate|compare|calculate|show|what if|if i|would|could i|can i|affordable|budget|save|savings|cost|demo)\b",
+                r"\b(?:simulate|estimate|compare|calculate|show|what if|if i|would (?!you )|could i|can i|affordable|budget|save|savings|cost|demo)\b",
                 clause,
             ):
                 return True
@@ -254,15 +268,22 @@ def trip_preferences(text, profile):
     """Keep explicit constraints independent of model suggestions and chat length."""
     t = text.casefold().replace("’", "'")
     changes = {}
-    if re.search(
-        r"\b(?:no dietary (?:restrictions|preferences)|clear (?:my )?diet|(?:not|no longer) (?:a )?(?:vegetarian|vegan)|eat anything)\b",
+    # A correction may name both diets in either order. A negation only
+    # clears the diet it refers to, while an explicit reset clears either.
+    for match in re.finditer(
+        r"\b(?P<reset>no dietary (?:restrictions|preferences)|clear (?:my )?diet|eat anything)\b"
+        r"|\b(?P<negative>(?:not|no longer|no|instead of|rather than)\s+(?:a\s+)?|non[- ])?"
+        r"(?P<diet>vegetarian|vegan)s?\b",
         t,
     ):
-        changes["diet"] = ""
-    elif re.search(r"\bvegan\b", t):
-        changes["diet"] = "Vegan"
-    elif re.search(r"\bvegetarians?\b", t) and not re.search(r"non[- ]vegetarian", t):
-        changes["diet"] = "Vegetarian"
+        if match["reset"]:
+            changes["diet"] = ""
+            continue
+        diet = match["diet"].title()
+        if not match["negative"]:
+            changes["diet"] = diet
+        elif changes.get("diet", profile.get("diet")) == diet:
+            changes["diet"] = ""
     origin = profile.get("origin", ATLANTA).split(",")[0].casefold()
     hometown = rf"(?:{re.escape(origin)}|(?:the |my )?(?:city|town))"
     if re.search(

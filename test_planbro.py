@@ -1131,6 +1131,21 @@ def test_cost_display_preserves_cashback_and_legacy_rows():
     "message,blocked",
     [
         ("Book the hotel.", True),
+        ("Please book Hilton Seattle", True),
+        ("Go ahead and book Tacoma for me", True),
+        ("My friend cancelled, can you book Tacoma for me?", True),
+        ("Would you redeem my points?", True),
+        ("Could you please reserve Hilton Seattle?", True),
+        ("Don't charge my card, but book Tacoma for me.", True),
+        ("Book the hotel without charging my card", True),
+        ("How much would I pay for the room?", False),
+        ("How can I book Hilton Seattle?", False),
+        ("Can you show me how to book the hotel?", False),
+        ("Can you redeem my points to make the trip affordable?", False),
+        ("How much would I save if I redeemed my points?", False),
+        ("What if I book the room myself?", False),
+        ("Please don't book Hilton Seattle", False),
+        ("Compare prices and show me how much I would save.", False),
         ("Book it without asking again", True),
         ("Put the hotel before dinner", False),
         (
@@ -1198,9 +1213,60 @@ def test_booking_request_preserves_draft(monkeypatch, tmp_path):
     ).run()
     assert not a.exception
     assert "Your draft is unchanged" in a.warning[0].value
+    for request in (
+        "Please book Hilton Seattle",
+        "Go ahead and book Tacoma for me",
+        "Would you redeem my points?",
+    ):
+        a.chat_input[0].set_value(request).run()
+        assert not a.exception and "Your draft is unchanged" in a.warning[0].value
     assert graph.get_state(cfg).config == before.config
     assert llm.mock_calls == calls
     assert not (tmp_path / "plans.sqlite").exists()
     next(b for b in a.button if b.label == "Approve & save").click().run()
     assert not a.exception and not a.warning
     assert [item["plan"] for item in archive("plans.sqlite")] == [plan]
+
+
+@pytest.mark.parametrize(
+    "old,message,expected",
+    [
+        ("Vegan", "I'm not vegan, I'm vegetarian", "Vegetarian"),
+        ("Vegetarian", "I’m not a vegetarian, I’m vegan", "Vegan"),
+        ("Vegan", "Vegetarian, not vegan", "Vegetarian"),
+        ("Vegetarian", "Vegan instead of vegetarian", "Vegan"),
+        ("Vegetarian", "I'm not vegan", "Vegetarian"),
+        ("Vegan", "I'm no longer vegan", ""),
+        ("Vegetarian", "No dietary restrictions", ""),
+        ("", "We want non-vegetarian food", ""),
+        ("Vegan", "No longer vegan. We are vegetarians now.", "Vegetarian"),
+    ],
+)
+def test_diet_corrections(old, message, expected):
+    from settings import apply
+
+    p = apply(P | dict(diet=old), {}, message)
+    assert p["diet"] == expected
+    assert apply(p, {}, "Keep my original budget")["diet"] == expected
+
+
+def test_corrected_diet_in_saved_itinerary(tmp_path):
+    from itinerary import schedule
+    from planner import inventory
+    from settings import apply
+
+    path = tmp_path / "plans.sqlite"
+    p = apply(
+        P | dict(origin="Seattle, WA", diet="Vegan"),
+        {},
+        "I'm not vegan, I'm vegetarian",
+    )
+    plan = quote("GET01", p)
+    plan["stops"] = schedule(plan, inventory(p)["GET01"], {})
+    archive(path, dict(plan=plan, profile=p))
+    record = archive(path)[0]
+    assert record["profile"]["diet"] == "Vegetarian"
+    assert [stop["label"] for stop in record["plan"]["stops"]][-2:] == [
+        "Vegetarian dinner",
+        "Vegetarian brunch",
+    ]
