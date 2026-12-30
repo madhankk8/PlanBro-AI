@@ -31,3 +31,8 @@ flowchart TD
     Pause -->|Approve and save| DB[("Local SQLite archive")]
     DB --> Saved["Saved trips"]
 ```
+
+## Documentation
+
+- **Setup instructions** · [Read on GitHub](docs/SETUP.md) · [Download Word](docs/PlanBro-Setup.docx?raw=true)
+- **Week 3 project guide** · [View PDF](docs/PlanBro-Week3-Guide.pdf) · [Download Word](docs/PlanBro-Week3-Guide.docx?raw=true)
