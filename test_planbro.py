@@ -903,17 +903,27 @@ def test_saved_trip_controls(monkeypatch, tmp_path):
     assert not a.number_input and not a.selectbox
     a.checkbox(key="consent").check().run()
     a.chat_input[0].set_value("Surprise me. I have 15,000 hotel points.").run()
+
+    def check_list(count, title):
+        assert title in [h.value for h in a.subheader]
+        assert sum(b.label == "Delete" for b in a.button) == count
+        assert not any("deleted" in msg.value.lower() for msg in a.success)
+
+    check_list(2, "2 saved trips")
     click("Delete")
     click("Cancel")
+    check_list(2, "2 saved trips")
     assert archive(path) == saved
     a.button(key=f"delete{saved[1]['id']}").click().run()
     click("Delete trip")
+    check_list(1, "1 saved trip")
     assert archive(path) == saved[:1]
     click("Clear all saved trips")
     click("Cancel")
     assert archive(path) == saved[:1]
     click("Clear all saved trips")
     click("Delete all trips")
+    check_list(0, "No trips found")
     assert (
         archive(path) == []
         and a.session_state["graph"]
@@ -921,6 +931,12 @@ def test_saved_trip_controls(monkeypatch, tmp_path):
         .values["messages"]
     )
     assert any("15,000 hotel points" in t.value for t in a.text)
+    archive(path, dict(plan=quote("CHA01", P), profile=P))
+    a.run()
+    click("Delete")
+    click("Delete trip")
+    check_list(0, "No trips found")
+    assert archive(path) == []
     archive(path, dict(plan=quote("CHA01", P), profile=P))
     a.run()
     click("Reset everything")

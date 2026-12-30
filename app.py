@@ -202,11 +202,7 @@ def confirm_removal():
         return
     if action == "reset":
         ss.clear()
-    ss.notice = {
-        "reset": "PlanBro reset. Your chat and saved trips are clear.",
-        "clear": "All saved trips deleted.",
-        "delete": "Saved trip deleted.",
-    }[action]
+        ss.notice = "PlanBro reset. Your chat and saved trips are clear."
 
 
 def confirmation():
@@ -240,9 +236,12 @@ with book:
     if reviewing and ss.removal[0] == "delete":
         target_id = ss.removal[1][0]["id"]
     if not saved:
+        st.subheader("No trips found")
         st.caption("Choose Approve & save in Plan with me to keep a trip here.")
     else:
-        st.caption(f"{len(saved)} saved · Newest first")
+        st.subheader("1 saved trip" if len(saved) == 1 else f"{len(saved)} saved trips")
+        if len(saved) > 1:
+            st.caption("Newest first")
     for item in saved:
         i = item["id"]
         plan = item["plan"]
