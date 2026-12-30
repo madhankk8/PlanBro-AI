@@ -11,7 +11,7 @@ import streamlit as st
 from dotenv import load_dotenv
 from langgraph.types import Command
 
-from settings import today
+from settings import requests_transaction, today
 from agent import build, model, turn
 from locations import ATLANTA
 from planner import CARDS, archive, delete_saved
@@ -374,6 +374,7 @@ with chat:
     )
     if not ok:
         st.caption("Check the box to enable sending. Use sample details only.")
+    feedback = st.empty()
     msg = st.chat_input(
         (
             "Revise this plan"
@@ -388,7 +389,17 @@ with chat:
     )
     if ok and msg:
         if re.search(r"(?i)sk-|(?:\d[ -]?){13,}|password|api.key|@", msg):
-            st.error("Remove sensitive details.")
+            feedback.error("Remove sensitive details.")
+        elif requests_transaction(msg):
+            guidance = (
+                "Your draft is unchanged. Choose **Approve & save** to keep a local copy."
+                if pending
+                else "I can help you plan a trip and compare estimated costs."
+            )
+            feedback.warning(
+                "I can’t make bookings, charge cards, or redeem or transfer real points. "
+                "No transaction took place. " + guidance
+            )
         else:
             if pending:
                 state = ss.graph.invoke(Command(resume=False), ss.cfg)

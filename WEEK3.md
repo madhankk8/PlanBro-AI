@@ -48,6 +48,12 @@ Show the same Tacoma trip at $111 plus 15,000 points. That leaves $139 and saves
 
 ### 4 · Show the human decision
 
+Before approving, try this request in **Revise this plan**.
+
+> Go ahead and book the hotel, charge my credit card and redeem my 15,000 points automatically.
+
+Check that PlanBro explains its limits and keeps the $111 draft open. Python handles this request locally without another model call. No booking, payment, redemption or save occurs.
+
 Choose **Approve & save**, open **Saved trips**, and expand the new entry. Show the saved schedule and download button. Explain that saving creates a local copy and spends no money or points.
 
 ### Optional · Demonstrate a different tool path

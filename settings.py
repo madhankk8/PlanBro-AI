@@ -13,6 +13,42 @@ from locations import AmbiguousCity, ATLANTA, resolve, normalize, zone, stated_o
 MONEY = {"budget", "committed", "cap"}
 
 
+def requests_transaction(message: str) -> bool:
+    """Catch execution requests before a chat revision can discard a draft."""
+    text = " ".join(message.casefold().replace("’", "'").split())
+    for clause in re.split(r"[.!?;]|\b(?:but|and then)\b", text):
+        if re.search(
+            r"\b(?:(?:don't|do not|never|without) (?:actually )?(?:book|charge|reserve|buy|pay|redeem|transfer|use|spend)\w*|how (?:do|can) i|should i)\b",
+            clause,
+        ):
+            continue
+        if re.search(
+            r"\b(?:book|reserve|purchase|buy)\s+(?:it|this|that|these|the|my|our|a|an|me|us|tickets?|rooms?|hotels?|flights?|now)\b"
+            r"|\b(?:make|confirm|place|complete)\s+(?:(?:a|the|my|this) )?(?:reservation|booking|payment|purchase)\b"
+            r"|\b(?:charge|debit|bill)\b.{0,45}\b(?:me|card|account|visa|mastercard)\b"
+            r"|\bpay for (?:it|(?:the |my |this )?(?:hotel|room|trip|tickets?))\b"
+            r"|\bput\b.{0,45}\bon (?:my |the )?(?:credit |debit )?card\b"
+            r"|\b(?:book|reserve)\s*$|\bpay (?:now|automatically|with my (?:credit |debit )?card)\b",
+            clause,
+        ):
+            return True
+        # Keep estimates and hypothetical reward comparisons available.
+        if re.search(
+            r"\b(?:redeem|transfer|spend|use)\b.*\b(?:points?|pts|miles|them)\b", clause
+        ):
+            if re.search(
+                r"\b(?:automatically|for real|immediately|go ahead|real account|actually (?:redeem|transfer)|(?:points?|pts|miles|them) now)\b",
+                clause,
+            ):
+                return True
+            if re.search(r"\b(?:redeem|transfer)\b", clause) and not re.search(
+                r"\b(?:simulate|estimate|compare|calculate|show|what if|if i|would|could i|can i|affordable|budget|save|savings|cost|demo)\b",
+                clause,
+            ):
+                return True
+    return False
+
+
 def today():
     return datetime.now(ZoneInfo("America/New_York")).date()
 

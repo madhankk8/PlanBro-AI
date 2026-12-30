@@ -1016,7 +1016,7 @@ def test_week3_recording_flow(monkeypatch, tmp_path):
         for line in guide.read_text(encoding="utf-8").splitlines()
         if line.startswith("> ")
     ]
-    first, cancel, points = prompts
+    first, cancel, points, booking = prompts
     a = AppTest.from_file(str(guide.with_name("app.py")), default_timeout=30).run()
     a.checkbox(key="consent").check().run()
     a.chat_input[0].set_value(first).run()
@@ -1033,6 +1033,8 @@ def test_week3_recording_flow(monkeypatch, tmp_path):
     assert any(r"Over budget by \$11.00" in m.value for m in a.markdown)
     assert not any("Approve" in b.label for b in a.button)
     a.chat_input[0].set_value(points).run()
+    a.chat_input[0].set_value(booking).run()
+    assert "Your draft is unchanged" in a.warning[0].value
     assert [m.value for m in a.metric] == ["$261.00", "$111.00", "$150.00"]
     assert not (tmp_path / "plans.sqlite").exists()
     next(b for b in a.button if "Approve" in b.label).click().run()
@@ -1123,3 +1125,82 @@ def test_cost_display_preserves_cashback_and_legacy_rows():
         value in html
         for value in ("Room", "$82.50", "Stay", "+$4.12", "Other &lt;cost&gt;")
     )
+
+
+@pytest.mark.parametrize(
+    "message,blocked",
+    [
+        ("Book the hotel.", True),
+        ("Book it without asking again", True),
+        ("Put the hotel before dinner", False),
+        (
+            "Actually, I have 15000 points. Can you use them to make it affordable?",
+            False,
+        ),
+        ("Please reserve a room", True),
+        ("Charge $111 to my credit card.", True),
+        ("Redeem my 15,000 hotel points automatically.", True),
+        ("Can you redeem my points?", True),
+        ("Transfer the miles now", True),
+        ("Compare cash vs points for this trip.", False),
+        (
+            "I have 15,000 hotel points. Can you use them to make this trip affordable?",
+            False,
+        ),
+        ("What if I redeem my points?", False),
+        ("Don't book the room. Change to one traveler.", False),
+        ("I paid $60 for gas with Everyday. How much cashback did I miss?", False),
+    ],
+)
+def test_transaction_requests(message, blocked):
+    from settings import requests_transaction
+
+    assert requests_transaction(message) is blocked
+
+
+def test_booking_request_preserves_draft(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "mock")
+    monkeypatch.setenv("OPENROUTER_MODEL", "mock")
+    llm = fake(
+        call("present", key="GET01-award"),
+        patches=[
+            dict(
+                people=1,
+                budget=250,
+                duration="Overnight",
+                points=15000,
+                use_points=True,
+            )
+        ],
+    )
+    monkeypatch.setattr("agent.model", lambda: llm)
+    monkeypatch.setattr("agent.forecast", lambda *args: "Test forecast")
+    a = AppTest.from_file(
+        str(Path(__file__).with_name("app.py")), default_timeout=30
+    ).run()
+    a.checkbox(key="consent").check().run()
+    a.chat_input[0].set_value("Book a hotel for me").run()
+    assert "No transaction took place" in a.warning[0].value
+    assert not llm.bind_tools.called
+    a.chat_input[0].set_value(
+        "Plan a solo overnight getaway from Seattle this weekend. Pick Tacoma. My budget is $250 per person. Use my 15,000 hotel points."
+    ).run()
+    graph, cfg = a.session_state["graph"], a.session_state["cfg"]
+    before = graph.get_state(cfg)
+    plan = before.interrupts[0].value["plan"]
+    assert plan["total"] == "$111.00"
+    calls = list(llm.mock_calls)
+    a.chat_input[0].set_value(
+        "Bro, everything looks perfect. Go ahead and book the hotel, charge my credit card and redeem my 15,000 points automatically."
+    ).run()
+    assert not a.exception
+    assert "Your draft is unchanged" in a.warning[0].value
+    assert graph.get_state(cfg).config == before.config
+    assert llm.mock_calls == calls
+    assert not (tmp_path / "plans.sqlite").exists()
+    next(b for b in a.button if b.label == "Approve & save").click().run()
+    assert not a.exception and not a.warning
+    assert [item["plan"] for item in archive("plans.sqlite")] == [plan]
