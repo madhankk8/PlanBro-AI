@@ -1,0 +1,71 @@
+.stMainBlockContainer {max-width: 1024px; padding: 2.8rem 2.4rem 4rem}
+[data-testid="stHeader"] {height: 2.4rem; background: transparent}
+[data-testid="stAppViewContainer"] {font-variant-numeric: tabular-nums}
+.pb-brand {display:flex; align-items:center; gap:10px; font-size:26px; font-weight:750; letter-spacing:-1px}
+.pb-brand span,.pb-kicker {color:var(--st-primary-color,#65e2c8)}
+.pb-brand span {margin-left:-5px}
+.stTabs [role=tablist] {gap:30px}
+.stTabs [role=tab] p {font-size:16px; font-weight:600}
+.stTabs [role=tabpanel] {padding-top:1.25rem}
+.pb-hero {position:relative; isolation:isolate; overflow:hidden; border-radius:22px; color:#f6fafb; background:#102732}
+.pb-hero img {position:absolute; inset:0; width:100%; height:100%; z-index:-1}
+.pb-copy {padding:46px 40px; width:53%}
+.pb-copy h1 {color:#fff; font-size:clamp(32px,4vw,49px); letter-spacing:-2px; padding:12px 0; margin:0; line-height:1.07}
+.pb-copy p {margin:0; line-height:1.5; font-size:17px; color:#dce9eb; max-width:355px}
+.pb-kicker {font-size:12px; font-weight:750;letter-spacing:2px;color:#7debd5}
+.stButton button, .stDownloadButton button {border-radius:12px; min-height:42px}
+.stButton button[kind=primary] {color:#0b2726; font-weight:700}
+.stButton button[kind=primary] p {font-weight:700}
+[class*="st-key-idea"] button {min-height:56px; background:var(--st-secondary-background-color,#142531); border:1px solid #829da533}
+[class*="st-key-idea"] button:hover {border-color:var(--st-primary-color,#65e2c8)}
+[class*="st-key-idea"] button span {color:var(--st-primary-color,#65e2c8)}
+[data-testid="stChatInput"] {border-radius:16px; padding:7px; border:1px solid #829da566}
+[data-testid="stChatInput"]:focus-within {border-color:var(--st-primary-color,#65e2c8)}
+[data-testid="stChatMessage"] {border-radius:16px; padding:12px 16px}
+[data-testid="stChatMessageAvatarAssistant"] {background:#154d49; color:#7debd5}
+[data-testid="stChatMessageAvatarUser"] {background:#354659; color:#f5dbad}
+[data-testid="stMetric"] {background:var(--st-secondary-background-color,#142531); border-radius:14px; padding:12px 16px}
+[data-testid="stMetricValue"] {font-size:clamp(22px,3vw,30px); font-weight:650}
+[data-testid="stMetricValue"] div {font-variant-numeric:tabular-nums}
+[data-testid="stExpander"] details {border-radius:14px}
+.st-key-review {border-color:#4dd9bd66; border-radius:20px; padding:1.4rem}
+.st-key-review h3 {padding-top:0; letter-spacing:-.6px}
+.pb-day {font-size:15px; font-weight:650; margin:0 0 14px}
+.pb-stop {display:grid; grid-template-columns:82px 1fr; font-size:15px}
+.pb-stop time {font-size:13px; font-weight:600; opacity:.82; padding-top:1px}
+.pb-stop>div {position:relative; border-left:1px solid #79959f66; padding:0 0 18px 19px; min-width:0}
+.pb-stop:last-child>div,.pb-stop:has(+.pb-day)>div {border-color:transparent}
+.pb-stop>div:before {content:""; position:absolute; width:9px; height:9px; background:var(--st-primary-color,#65e2c8); border-radius:50%; left:-5px; top:5px}
+.pb-label {font-size:13px; opacity:.8}
+.pb-stop a {display:inline-block; color:var(--st-primary-color,#65e2c8); font-weight:600; text-decoration:none; margin:2px 0; overflow-wrap:anywhere}
+.pb-stop a:hover {text-decoration:underline}
+.pb-note {font-size:13px; opacity:.75; line-height:1.45}
+.pb-costs {background:var(--st-secondary-background-color,#142531);padding:3px 18px; border-radius:16px}
+.pb-expense {display:flex; justify-content:space-between; font-weight:600; padding:11px 0; font-variant-numeric:tabular-nums}
+.pb-expense+.pb-expense {border-top:1px solid #829da533}
+.pb-expense small {display:block; font-size:13px; font-weight:400; opacity:.78}
+.pb-expense>div:last-child {text-align:right}
+.pb-expense>div:last-child small {color:var(--st-primary-color,#65e2c8); opacity:1}
+@media(max-width:800px){
+ .stMainBlockContainer {padding:2.8rem 1.1rem}
+ .pb-copy {width:62%;padding:35px 23px; background:linear-gradient(90deg,#102732 50%,transparent)}
+ .pb-copy p {font-size:15px}
+ .st-key-review {padding:12px}
+}
+@media(max-width:600px){
+ .pb-copy {width:100%;padding:22px 20px 138px;background:linear-gradient(#102732 30%,transparent 77%)}
+ .pb-hero img {height:190px; top:auto}
+ .pb-copy h1 {font-size:33px; padding:6px 0}
+ .pb-copy p {font-size:14px}
+ .pb-stop {grid-template-columns:67px 1fr}
+ .pb-stop>div {padding-left:12px}
+ [class*="st-key-idea"] button {min-height:42px}
+}
+
+.pb-brand img{width:39px;height:39px}
+.pb-hero img {object-fit:cover;object-position:right center}
+[data-testid="stChatInput"] [data-baseweb=textarea]{background:transparent}
+.st-key-review h4 {margin-top:0;padding-top:6px}
+.st-key-review [data-testid="stVerticalBlock"] {gap:10px}
+.st-key-review [data-testid="stText"] {font-weight:550}
+.st-key-review [data-testid="stBadge"] {margin:0}

@@ -1081,3 +1081,29 @@ def test_unclear_or_invalid_personal_limit(text):
 
     with pytest.raises(SettingError):
         apply(P, dict(budget=500), text)
+
+
+def test_trip_display_escapes_venue_and_limits_map_links():
+    from ui import timeline
+
+    stop = dict(
+        date="2027-01-02",
+        time="Noon",
+        label="Visit",
+        place="<b>Glass</b>",
+        map_url="javascript:alert(1)",
+    )
+    html = timeline([stop])
+    assert "&lt;b&gt;Glass&lt;/b&gt;" in html and "href=" not in html
+    stop["map_url"] = "https://www.google.com/maps/search/?api=1&query=Glass"
+    assert "api=1&amp;query=Glass" in timeline([stop])
+
+
+def test_cost_display_preserves_cashback_and_legacy_rows():
+    from ui import spending
+
+    html = spending({"breakdown": ["Room $82.50 · Stay (+$4.12)", "Other <cost>"]})
+    assert all(
+        value in html
+        for value in ("Room", "$82.50", "Stay", "+$4.12", "Other &lt;cost&gt;")
+    )

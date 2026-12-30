@@ -2,6 +2,8 @@ import os
 import re
 import sqlite3
 import json
+from pathlib import Path
+from ui import brand, hero, timeline, spending
 from datetime import date, timedelta
 from uuid import uuid4
 
@@ -15,22 +17,25 @@ from locations import ATLANTA
 from planner import CARDS, archive, delete_saved
 
 load_dotenv()
-st.set_page_config(page_title="PlanBro AI", page_icon="🧭")
+st.set_page_config(page_title="PlanBro AI", page_icon="🧭", layout="wide")
+st.html(Path(__file__).with_name("planbro.css"))
 ss = st.session_state
-title, reset = st.columns([4, 1])
-title.title("PlanBro AI")
+title, reset = st.columns([5, 1], vertical_alignment="center")
+with title:
+    brand()
 
 
 def restart(profile=None):
     ss.pop("removal", None)
+    ss.pop("prompt", None)
     ss.pop("graph", None)
     ss.restored = profile
     st.rerun()
 
 
-if reset.button("New chat"):
+if reset.button("New chat", icon=":material/add:"):
     restart()
-st.caption("Weekend trips across the U.S. · Sample prices and rewards · No bookings")
+
 ready = all(os.getenv(key) for key in ("OPENROUTER_MODEL", "OPENROUTER_API_KEY"))
 if ready and "graph" not in ss:
     ss.graph = build(model())
@@ -102,24 +107,21 @@ def preferences(p):
         )
 
 
-def show(plan):
+def show(plan, forecast=None):
     st.subheader(plan["city"] + " · " + plan["total"] + " per person")
+    travelers = "1 traveler" if plan["people"] == 1 else f"{plan['people']} travelers"
+    departure = date.fromisoformat(plan["date"]).strftime("%b %d, %Y")
+    st.caption(
+        f"From {plan.get('origin',ATLANTA)} · {departure} · {travelers} · Est. {plan['minutes']} min each way"
+    )
+    if forecast:
+        st.caption(":material/cloud: " + forecast)
     if "group_budget" in plan:
         st.text(
             f"Budget per person {plan['budget']} · Group budget {plan['group_budget']}"
         )
-        st.caption(f"Group expenses before personal commitments · {plan['group_cost']}")
     elif "group_cost" in plan:
-        st.text(
-            f"Group trip expenses {plan['group_cost']} before personal commitments · Your limit {plan['budget']}"
-        )
-    travelers = "1 traveler" if plan["people"] == 1 else f"{plan['people']} travelers"
-    st.caption(f"{plan['date']} · {travelers} · {plan['minutes']} min each way")
-    st.caption(
-        "From "
-        + plan.get("origin", ATLANTA)
-        + " · Estimated drive only. Verify the route before traveling."
-    )
+        st.text(f"Budget per person {plan['budget']}")
     if plan.get("points_used"):
         a, b, c = st.columns(3)
         a.metric("Cash only", plan["cash_price"])
@@ -147,33 +149,31 @@ def show(plan):
             st.caption(
                 "Per person, sorted by cash due. Try “Switch to Olympia” or “Show all destinations”."
             )
-    if plan.get("stops"):
-        st.markdown("#### Suggested itinerary")
-        st.caption(
-            "Map links open searches. Check venue hours, availability and prices. The sample budget uses separate estimates."
-        )
-        last = None
-        for stop in plan["stops"]:
-            if stop["date"] != last:
-                last = stop["date"]
-                st.markdown(date.fromisoformat(last).strftime("**%A, %B %d**"))
-            st.markdown(
-                f"**{stop['time']}** · {stop['label']} · [{stop['place']}]({stop['map_url']})"
-            )
-            if stop["tip"]:
-                st.caption(stop["tip"])
-        if any(stop["source"] == "model" for stop in plan["stops"]):
+    itinerary, costs = st.columns([1.45, 1], gap="medium")
+    with itinerary:
+        st.markdown("#### Itinerary")
+        if plan.get("stops"):
+            st.html(timeline(plan["stops"]))
             st.caption(
-                "Includes unverified AI venue suggestions. Confirm the location on the map."
+                "Map links open searches. Check hours, menus and availability. Suggestions may be AI-generated."
             )
-        st.markdown("#### Estimated costs per person")
-    else:
-        st.write(plan["route"])
-    if plan["price_change"] != "$0.00":
-        st.caption("Your price change vs base · " + plan["price_change"])
-    st.text("\n".join(plan["breakdown"]))
-    st.text(f"Already paid {plan['committed']} · Left {plan['remaining']}")
-    st.caption(f"Estimated cashback {plan['cashback']} · {plan['award']}")
+        else:
+            st.write(plan["route"])
+    with costs:
+        st.markdown("#### Cost per person")
+        st.html(spending(plan))
+        if plan.get("group_cost") and plan["people"] > 1:
+            st.caption(
+                f"Group expenses {plan['group_cost']} before personal commitments"
+            )
+        st.text(f"Already paid {plan['committed']} · Left {plan['remaining']}")
+        st.caption(f"Estimated cashback {plan['cashback']} · {plan['award']}")
+        if plan["price_change"] != "$0.00":
+            st.caption("Your price change vs base · " + plan["price_change"])
+
+
+def fill_prompt(prompt):
+    ss.prompt = prompt
 
 
 chat, book = st.tabs(["Plan with me", "Saved trips"])
@@ -272,6 +272,7 @@ with book:
         if target_id == i:
             confirmation()
     st.divider()
+    st.markdown("#### Manage your data")
     clear, full = st.columns(2)
     clear.button(
         "Clear all saved trips",
@@ -291,15 +292,37 @@ with book:
         "Reset also clears this chat and restores demo wallet defaults. Your API key and downloaded files stay untouched."
     )
 with chat:
-    if not state:
-        st.chat_message("assistant").write(
-            "I've loaded your saved preferences. What would you like to change?"
-            if ss.get("restored")
-            else "Where are you starting from? Tell me what sounds fun, and I’ll help you plan around your budget."
-        )
-        st.caption(
-            "Try “Plan a weekend getaway from Seattle for two, $250 each” or “I paid $60 for gas with Everyday. How much cashback did I miss?”"
-        )
+    if not state and not ss.get("restored"):
+        hero()
+        if ready:
+            ideas = [
+                (
+                    "Weekend getaway",
+                    "landscape",
+                    "Plan an overnight getaway from Seattle this weekend for two. Pick Tacoma. Our budget is $250 per person. We love museums and vegetarian food. Check the weather and maximize cashback.",
+                ),
+                (
+                    "Day trip",
+                    "wb_sunny",
+                    "Plan a day trip from Atlanta, GA this weekend for two. We have $100 each and want to drive less than two hours.",
+                ),
+                (
+                    "Check cashback",
+                    "credit_card",
+                    "I paid $60 for gas with Everyday. How much cashback did I miss?",
+                ),
+            ]
+            for col, (label, icon, prompt) in zip(st.columns(3), ideas):
+                col.button(
+                    label,
+                    icon=f":material/{icon}:",
+                    key=f"idea{icon}",
+                    width="stretch",
+                    on_click=fill_prompt,
+                    args=(prompt,),
+                )
+    elif not state:
+        st.info("Saved preferences loaded. What would you like to change?")
     if state or ss.get("restored"):
         preferences(profile)
     if not ready:
@@ -310,9 +333,11 @@ with chat:
     for m in state.get("messages", []):
         if m.type in ("human", "ai") and m.content:
             if m.type == "human":
-                st.chat_message("user").text(m.content)
+                st.chat_message("user", avatar=":material/person:").text(m.content)
             else:
-                st.chat_message("assistant").markdown(m.content.replace("$", r"\$"))
+                st.chat_message("assistant", avatar=":material/explore:").markdown(
+                    m.content.replace("$", r"\$")
+                )
         if m.type == "tool":
             data = json.loads(m.content)
             if isinstance(data, dict) and "decision" in data:
@@ -324,29 +349,33 @@ with chat:
                 st.text("Validated draft · waiting for your approval")
             st.caption(f"Reported tokens this chat · {state.get('tokens',0)}")
     action = None
+    if pending:
+        draft = snap.interrupts[0].value
+        with st.container(border=True, key="review"):
+            st.badge("Ready for review", color="green", icon=":material/check_circle:")
+            show(draft["plan"], draft.get("forecast"))
+            st.markdown(draft["reason"].replace("$", r"\$"))
+            st.caption(
+                "Save this plan and its settings locally? No purchase or booking."
+            )
+            a, b = st.columns(2)
+            if a.button(
+                "Approve & save",
+                type="primary",
+                icon=":material/bookmark_add:",
+                width="stretch",
+            ):
+                action = Command(resume=True)
+            if b.button("Decline", width="stretch"):
+                action = Command(resume=False)
+        st.caption("Or type a change below to replace this draft without saving it.")
     ok = st.checkbox(
         "Share demo chat and settings with OpenRouter. Charges may apply.",
         key="consent",
     )
     if not ok:
-        st.caption("Use sample details only. Never enter card numbers or API keys.")
-    if pending:
-        draft = snap.interrupts[0].value
-        with st.container(border=True):
-            st.chat_message("assistant").markdown(draft["reason"].replace("$", r"\$"))
-            if draft.get("forecast"):
-                st.caption(draft["forecast"])
-            show(draft["plan"])
-            st.caption(
-                "Save this plan and its settings locally? No purchase or booking."
-            )
-            a, b = st.columns(2)
-            if a.button("Approve & save", type="primary"):
-                action = Command(resume=True)
-            if b.button("Decline"):
-                action = Command(resume=False)
-        st.caption("Or type a change below to replace this draft without saving it.")
-    if msg := st.chat_input(
+        st.caption("Check the box to enable sending. Use sample details only.")
+    msg = st.chat_input(
         (
             "Revise this plan"
             if pending
@@ -354,15 +383,18 @@ with chat:
                 "Your answer" if state.get("asking") else "Describe your ideal outing"
             )
         ),
+        key="prompt",
         disabled=not ok,
         max_chars=1200,
-    ):
+    )
+    if ok and msg:
         if re.search(r"(?i)sk-|(?:\d[ -]?){13,}|password|api.key|@", msg):
             st.error("Remove sensitive details.")
         else:
             if pending:
                 state = ss.graph.invoke(Command(resume=False), ss.cfg)
             action = turn(state, msg, profile, known=known)
+    st.caption("U.S. trips · Sample prices and rewards · No bookings or payments")
     if action is not None:
         try:
             with st.spinner("Checking options…"):
