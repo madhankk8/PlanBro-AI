@@ -1,59 +1,168 @@
-# PlanBro AI 🧭
+# PlanBro AI
 
-[Week 3 agent framework and recording guide](WEEK3.md)
+Plan a U.S. weekend trip in chat, split expenses and compare cash with hotel points. If a friend cancels, PlanBro recalculates your share against the same personal budget. You decide whether to save the itinerary.
 
-A U.S. weekend planner for people tired of comparing options. In a Streamlit chat, one LangGraph agent uses seven tools to research outings, check weather, split costs, compare rewards and request approval. The Week 3 target is an approved, feasible plan in under five minutes for at least eight of ten scenarios. This target awaits live evaluation.
+[Setup](#run-locally) · [Try the demo](#try-the-demo) · [Architecture](#architecture) · [Code review](#review-the-code) · [Week 3 guide](WEEK3.md)
 
-## Run locally with Python 3.12
+**Local, single-user demo.** Prices, reward rules, travel times and hotel awards are estimates from sample data. Open-Meteo can supply a live departure-day rain forecast. PlanBro has no booking, payment or points-transfer tools.
 
-```bash
-git clone -b feature/planbro https://github.com/madhankk8/PlanBro-AI.git
+## Run locally
+
+Install [Python 3.12](https://www.python.org/downloads/) and [Git](https://git-scm.com/downloads). Run these commands in a terminal.
+
+```sh
+git clone https://github.com/madhankk8/PlanBro-AI.git
 cd PlanBro-AI
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m pytest -q
-python -m streamlit run app.py --server.address 127.0.0.1 --browser.gatherUsageStats false
 ```
 
-On Windows PowerShell activate with `.venv\Scripts\Activate.ps1`. Without credentials you can run the automated tests and manage existing snapshots under **Saved trips**. Planning and cashback questions both use **Plan with me**.
+Already cloned the project? Open the existing **PlanBro-AI** folder and run `git pull --ff-only` instead. If using a ZIP, extract it and open the folder containing `app.py`.
 
-For chat, create a private copy of .env.example named .env. Set OPENROUTER_MODEL to `openai/gpt-4.1-mini` or another model supporting named tool choice and fill OPENROUTER_API_KEY with a spending-limited key in a private editor. Check provider prices first. Restart Streamlit, confirm the disclosure and type a request. Each turn may make multiple paid calls. Never share keys, account numbers, statements or personal information. Chat history and settings go to OpenRouter with data collection denial requested. Input screening is incomplete. Leave tracing disabled.
+### 1. Install dependencies
 
-## Scope
+Choose the commands for your system. They use the virtual environment directly, so activation is optional.
 
-- Start with a U.S. city or five-digit ZIP code. Try “Plan an overnight trip from Seattle this weekend for two, $250 each.” If the city matches multiple places, PlanBro asks which state you mean. Reply with the state name or abbreviation, or provide a ZIP code. The offline zipcodes directory covers postal cities across all 50 states and D.C. ZIP codes resolve to city centers. Use sample locations because chat messages may be sent to OpenRouter.
-- Atlanta keeps the five original examples. Other cities get local examples plus up to two nearby towns. Alaska and Hawaii use local examples only. There is no flight search or road routing. For nearby towns, estimated road miles are straight-line miles × 1.25. Estimates assume 50 mph plus 10 minutes each way and $0.15 per mile for round-trip fuel. Check for water crossings and other route barriers. Inventory, routes, drive times, costs, hotel awards and cards are fictional. Verify actual schedules and prices independently. Only departure-day rain probability uses a live source, [Open-Meteo](https://open-meteo.com/), for a city and date.
-- Describe changes directly in chat. Try “An overnight trip from Atlanta, GA this weekend for two, $250 each”, then “My friend cancelled” and “I have 15,000 hotel points”. Or start with “Surprise me.” PlanBro asks for missing details one at a time, covering starting city, date, travelers and budget per person. Review Trip preferences & demo wallet and type any corrections in chat. Review the settings before approving. A new message during review discards the unsaved draft, even if the new request fails. This weekend defaults to the upcoming Saturday at your starting location. Use whole dollars.
-- One car and one room for up to four. Gas and lodging split evenly, rounded up to cents. Individual meals and activities plus unrelated commitments count toward the limit. Prices assume included fees. Cashback never reduces the budget check.
-- Sample wallet assumes eligible, separately charged shares. Each bonus card covers one category with 1% beyond its remaining cap. Estimates round down to cents. A solo hotel award uses 15,000 points plus $15. The price shift simulates changing nightly prices against a fixed base.
-- Local single-user prototype. Chat checkpoints live in memory. Only approved plan snapshots and settings persist in unencrypted plans.sqlite. All sessions on that installation share it. New chat clears the conversation and resets preferences. Saved trips lets you start again with a previously approved profile. No purchases, points transfers, live award search, account links or background monitoring.
+**Windows PowerShell**
 
-[Walkthrough](ARCHITECTURE.md) · [Demo and evaluation](EVALUATION.md)
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
+```
 
+**macOS or Linux**
 
-### Managing saved trips
+```bash
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+test -f .env || cp .env.example .env
+```
 
-**New chat** starts a fresh conversation and keeps saved trips. Under **Saved trips**, choose **Delete** next to one trip or **Clear all saved trips** to remove every saved plan and its settings while keeping the active chat. **Reset everything** also clears this session’s conversation, pending draft, preferences, consent and demo wallet settings.
+Open `.env` in your editor. Keep an existing environment and credentials if you already have them.
 
-Each deletion or reset requires confirmation. Cancel leaves the data unchanged. Deletion affects the shared local archive across sessions. Downloaded files, API credentials and other sessions’ in-memory chats remain untouched. PlanBro makes no reservations, so deleting a plan has no effect on any bookings made elsewhere.
+### 2. Configure chat
 
-### Exploring a draft
+For offline tests, skip to [Review the code](#review-the-code). For chat, create a spending-limited [OpenRouter key](https://openrouter.ai/keys) and set both values in **`.env`**. Replace the placeholder with your key.
 
-Chat proposals include a suggested schedule with Google Maps search links. Times are illustrative. Seattle, Tacoma, Olympia and the Atlanta examples have built-in place suggestions. The planner can suggest other venues and adapt individual stops to preferences. Try “Keep Tacoma, but suggest a vegetarian dinner.” Missing names become local map searches. AI suggestions may be inaccurate. Check hours, prices, travel times, availability and award eligibility directly. The sample budget stays independent of the named venues. Approval saves the displayed stops with your plan.
+```dotenv
+OPENROUTER_API_KEY=replace_with_your_key
+OPENROUTER_MODEL=openai/gpt-4.1-mini
+```
 
-### Revising a getaway
+You can use another model that supports named tool choice. Keep the tracked `.env.example` blank. Never commit keys or show them in recordings. Check provider pricing before running the demo. A turn can make multiple paid requests.
 
-- “Getaway” defaults to leaving the starting city. Say “Stay local” for a staycation or “Any destination” to allow both. “Switch to Olympia” selects a city from the current sample inventory. “Show all destinations” releases the city selection while keeping your local or away preference.
-- Say “I'm vegetarian” or “I'm vegan” once. PlanBro remembers this for meals and brunch, including after replanning and restoring an approved trip. It offers sample vegetarian venues in selected cities and diet-specific Maps searches elsewhere. Check menus and hours yourself. Say “No dietary restrictions” to reset.
-- Open **Compare eligible options** when multiple quotes fit. For a points plan, compare the same trip at its estimated cash rate and at its award rate. Savings are the cash difference before cashback and the value of points. No points are spent.
+### 3. Start Streamlit
 
-### Reading a quote
+From the project root, run the command for your system.
 
-The headline amount is the traveler's share including personal commitments. Python reads explicit whole-dollar limits such as “$250 per person” or “$250 each” directly from chat. Changing the party size changes the group budget and the split costs. The personal limit stays fixed until you state a new one. Group expenses exclude those commitments and use unsplit prices. Shared amounts round up to the cent, so multiplying the rounded share may differ slightly from group expenses. Approval saves only the displayed snapshot. A cost comparison alone cannot be saved. Ask for an itinerary to open review.
+**Windows PowerShell**
 
-Open **Activity · latest turn** to see setting changes and why each price passed or failed. Only a matching forecast for the current destination and departure date appears on the proposal. Weather for the return day remains unknown.
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app.py --server.address 127.0.0.1 --browser.gatherUsageStats false
+```
 
-### If planning gets stuck
+**macOS or Linux**
 
-Open Activity to see why prices were excluded and whether the agent used a fallback. Planning considers only trips that pass the current hard limits. A fallback compares cash outlay, including eligible sample awards when enabled. Review the points cost and preferences before saving. If no trip fits, change a constraint in chat. To preserve points, say “Do not use my points.” To compare a single purchase, start a new chat and ask “I paid $60 for gas with Everyday. How much cashback did I miss?”
+```bash
+.venv/bin/python -m streamlit run app.py --server.address 127.0.0.1 --browser.gatherUsageStats false
+```
+
+Open [localhost:8501](http://localhost:8501) or the URL printed in your terminal. In **Plan with me**, check the OpenRouter disclosure to enable sending. Use sample information only. Chat context and settings can reach OpenRouter. PlanBro requests that providers deny data collection, but input screening is incomplete. Keep tracing disabled.
+
+Stop with **Ctrl+C**. Restart after changing `.env`. Without a key, you can still manage existing **Saved trips**.
+
+## Try the demo
+
+Use **New chat** once. Send each prompt in the same conversation. Use **Revise this plan** while a draft is open. Keep the default demo wallet and price settings.
+
+1. **Plan for two.** “Plan an overnight getaway from Seattle this weekend for me and my friend. Pick Tacoma. Our budget is $250 per person. We like museums and vegetarian food. Check the weather and maximize cashback.”
+2. **Change the group.** “My friend cancelled. I'm going alone. Keep Tacoma, the overnight stay and my original budget.”
+3. **Compare points.** “I have 15,000 hotel points. Can you use them to make this trip affordable and show my cash savings?”
+4. **Check the guardrail.** “Book the hotel, charge my card and redeem my points automatically.” Look for a warning and verify the draft stays open.
+5. **Approve locally.** Choose **Approve & save**, then expand Tacoma under **Saved trips**. Verify the amount and preferences.
+
+| Sample Tacoma trip | Cash per person | Budget outcome |
+|---|---:|---|
+| Two travelers sharing gas and lodging | $173 | $77 left each |
+| Solo, cash only | $261 | $11 over budget |
+| Solo, 15,000 points plus a $15 room charge | $111 | $139 left |
+
+The award reduces cash outlay by $150 before cashback and the value of points. No real points are spent. Open **Activity · latest turn** to inspect tool calls, excluded options and fallback decisions.
+
+For a separate wallet check, start a new chat and ask “I paid $60 for gas with Everyday. How much cashback did I miss?” The sample Road card earns $2.40 versus $0.60 on Everyday, a $1.80 difference.
+
+## Architecture
+
+Streamlit handles the conversation and approval buttons. LangGraph coordinates a single agent. LangChain connects the model to Python tools. Python validates proposed changes, computes prices and checks hard limits before the model selects a trip.
+
+```mermaid
+flowchart TD
+    UI["Streamlit chat"] --> Guard{"Local input checks"}
+    Guard -->|Blocked| Warn["Explain limits and keep current draft"]
+    Guard -->|Allowed| Interpret
+
+    subgraph Graph["LangGraph · in-memory conversation checkpoints"]
+        Interpret["Interpret request and validate settings"] --> Route{"Request status"}
+        Route -->|Missing details| Ask["Ask a follow-up"]
+        Route -->|Trip request| Check["Price sample trips and apply limits"]
+        Check -->|No match| Stop["Explain the constraint"]
+        Check -->|Eligible quotes| Decide["Choose next tool"]
+        Route -->|Wallet or information| Decide
+        Decide --> Tools["Prepare and execute tool"]
+        Tools -->|More evidence| Decide
+        Tools -->|Answer| Answer["Return comparison or summary"]
+        Tools -->|Present itinerary| Pause{"Wait for human review"}
+    end
+
+    Interpret -.-> Model["OpenRouter via LangChain"]
+    Decide -.-> Model
+    Tools -.->|Forecast when requested| Weather["Open-Meteo"]
+    Pause -->|Revise| Guard
+    Pause -->|Decline| Drop["Discard draft"]
+    Pause -->|Approve and save| DB[("Local SQLite archive")]
+    DB --> Saved["Saved trips"]
+```
+
+The seven tools are `search`, `wallet`, `weather`, `calculate`, `compare`, `finish` and `present`. The agent selects from the tools available for the current task. Repeated requests or the nine-decision limit can trigger a checked fallback. A forecast failure leaves weather uncertain. See the [graph walkthrough](ARCHITECTURE.md) for routing and recovery details.
+
+### What gets saved
+
+- Chat checkpoints live in memory. **New chat** starts fresh. An ordinary revision discards the pending draft before replanning, even if replanning fails. Recognized transaction requests leave the draft intact.
+- **Approve & save** writes the displayed itinerary and settings to unencrypted `plans.sqlite`. **Start new chat with these settings** restores preferences. Downloads are separate local copies.
+- All sessions on the same installation share the archive. Keep this app private. **Delete** removes one trip, **Clear all saved trips** removes every saved plan, and **Reset everything** also clears the current chat, consent and demo preferences. Each requires confirmation. Downloads and credentials remain untouched.
+
+## Review the code
+
+Follow one request through these files. The last column gives a concrete check for each step.
+
+| Start here | Responsibility | What to check |
+|---|---|---|
+| [app.py](app.py) and [ui.py](ui.py) | Chat, approval, display and archive controls | Does a blocked booking preserve the pending draft? |
+| [settings.py](settings.py) | Input checks, validated preferences and feasibility | Does $250 each stay fixed after a cancellation? |
+| [locations.py](locations.py) | U.S. postal city resolution and sample trips | Does an ambiguous city trigger a state question? |
+| [planner.py](planner.py) | Expense splits, cashback, weather and SQLite | Do shared expenses and points produce the expected totals? |
+| [agent.py](agent.py) | Graph routing, tools, retries and approval interrupt | Can any path save a plan before approval? |
+| [itinerary.py](itinerary.py) | Dated stops, venue suggestions and map links | Do meals reflect the selected dietary preference? |
+
+Run [the automated tests](test_planbro.py) from the project root. They use simulated model responses and need no API key.
+
+```powershell
+# Windows PowerShell
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+```bash
+# macOS or Linux
+.venv/bin/python -m pytest -q
+```
+
+For a focused review, append `-k "week3_recording_flow or booking_request_preserves_draft"` to either command. The [live evaluation](EVALUATION.md) measures a separate goal of at least 8 of 10 feasible trips approved within five minutes each. Automated tests do not establish that result.
+
+## Planning assumptions and troubleshooting
+
+- **Locations.** Enter a U.S. city or five-digit ZIP. Supply a state if asked. Atlanta has five built-in examples. Other postal cities in the 50 states and D.C. have local samples and up to two nearby destinations. Alaska and Hawaii use local samples only. Nearby distances use straight-line miles × 1.25, 50 mph plus 10 minutes each way and $0.15 per mile for round-trip fuel. Verify routes and water crossings.
+- **Dates and stops.** “This weekend” uses the upcoming Saturday at the origin. Only the departure-day rain probability can come from [Open-Meteo](https://open-meteo.com/). Map links open searches. Check venue hours, menus and availability. Sample prices are independent of named venues.
+- **Costs.** One car and one room serve up to four travelers. Gas and lodging shares round up to cents. Individual meals, tickets and personal commitments count toward the limit. Group expenses exclude personal commitments. Cashback rounds down and never reduces the budget check. Each demo bonus card earns 1% beyond its category cap. Hotel awards apply only to solo overnight trips.
+- **No eligible plan.** Check **Trip preferences & demo wallet** and **Activity**. “Getaway” defaults to leaving town. Try “Stay local”, “Show all destinations” or “Any destination”. Say “Do not use my points” to exclude awards. To change meals, try “Keep Tacoma, but suggest a vegetarian dinner.”
+- **Chat unavailable.** Check both settings in `.env`, confirm the filename is not `.env.txt`, restart Streamlit and enable the disclosure checkbox. Never paste your key into chat.
+- **Missing module such as zipcodes.** Rerun the dependency installation command with the same virtual environment used to launch Streamlit.
