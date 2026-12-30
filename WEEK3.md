@@ -66,4 +66,4 @@ Start a new chat and ask “I paid $60 for gas with Everyday. How much cashback 
 - Record the demo showing Activity, the blocked solo trip, the points comparison and the approval step.
 - Submit the recording and the [project branch](https://github.com/madhankk8/PlanBro-AI/tree/main) or the source ZIP. Exclude local credentials and personal trip records.
 
-See [setup](README.md), [implementation](ARCHITECTURE.md) and [test cases](EVALUATION.md).
+See [setup](docs/SETUP.md), [implementation](ARCHITECTURE.md) and [test cases](EVALUATION.md).
