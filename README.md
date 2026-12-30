@@ -1,5 +1,9 @@
 # PlanBro AI
 
+PlanBro AI helps you plan a weekend trip in the U.S. through a simple chat. Tell it where you’re starting, who’s coming and how much you want to spend per person. It suggests an itinerary, checks the weather and estimates your share of the costs. If a friend cancels, it recalculates your expenses and shows how hotel points or credit card rewards could help. The demo uses sample prices and rewards, and you decide which plans to save.
+
+## Architecture
+
 ```mermaid
 flowchart TD
     UI["Streamlit chat"] --> Guard{"Local input checks"}
